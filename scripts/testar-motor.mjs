@@ -4,7 +4,7 @@
 //   npm install --no-save https://cdn.sheetjs.com/xlsx-0.20.3/xlsx-0.20.3.tgz
 import fs from 'node:fs';
 import TBW from '../src/engine.js';
-import { lerPlanilha } from '../src/planilha.js';
+import { lerPlanilha, classificaProcedimento, classificaInsumo } from '../src/planilha.js';
 
 const arq = process.argv[2];
 let falhas = 0;
@@ -17,6 +17,12 @@ const u = TBW.unit(p, { t: 0.14, c: 0.06, modo: 'planilha' }, TBW.insMapOf(ins))
 confere('preço cartão', u.I, 625); confere('imposto PIX', u.F, 81.4); confere('honorário', u.Nc, 125); confere('CMV', u.cmv, 104);
 confere('margem PIX', u.pix.mg, 189.6); confere('margem cartão', u.car.mg, 271.39);
 confere('parse valor', TBW.parseValor('R$ 1.234,56'), 1234.56);
+// classificação de itens novos (planilha v10 da Equilíbrio)
+[['Eletroporação Triple + Radiofrequência', 'est'], ['Microagulhamento PILL FOOD', 'est'], ['NEEDLE RF(equipamento)', 'tec'], ['ONDAS DE CHOQUE', 'tec'],
+ ['SIS', 'tec'], ['BIOFEEDBACK MUSC. PELVICA', 'tec'], ['Ultrasson ( aparelho )', 'tec'], ['Testosterona 100 mg ( Subcutaneo )', 'sor'], ['testosterona 100mg', 'imp']]
+  .forEach(([n, g]) => confere('grupo ' + n, classificaProcedimento(n) === g ? 1 : 0, 1));
+[['PONTEIRA NEEDLE', 'imp'], ['TRANSDUTOR INTRACAVITÁRIO', 'imp'], ['Gel condutor', 'mat'], ['AGULHA P/MICROAGULHAMENTO', 'mat']]
+  .forEach(([n, c]) => confere('insumo ' + n, classificaInsumo(n) === c ? 1 : 0, 1));
 
 // 2) Planilha real, se informada
 if (arq) {

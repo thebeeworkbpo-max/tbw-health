@@ -1243,7 +1243,7 @@ export function iniciarApp(rootEl, ctx) {
   function parseBase(file) {
     return Promise.all([loadXLSX(), file.arrayBuffer()]).then(function (r) {
       return lerPlanilha(r[0], new Uint8Array(r[1]), file.name, { insumos: S.insumos, procs: S.procs });
-    }).then(function (b) { return { ins: b.insumos, procs: b.procs, t: b.t, c: b.c, fc: b.fc, modo: b.modo, nome: b.nome }; });
+    }).then(function (b) { return { ins: b.insumos, procs: b.procs, t: b.t, c: b.c, fc: b.fc, modo: b.modo, nome: b.nome, ignoradas: b.ignoradas || [] }; });
   }
 
   /* ================= Exportação ================= */
@@ -1610,7 +1610,8 @@ export function iniciarApp(rootEl, ctx) {
           toast('Base atualizada: ' + b.procs.length + ' procedimentos e ' + b.ins.length + ' insumos.'); render();
         };
         toast(null);
-        if (S.procs) confirmar('Substituir a base de precificação?', b.nome + ' traz ' + b.procs.length + ' procedimentos e ' + b.ins.length + ' insumos. Preços, honorários, fichas técnicas e custos atuais serão substituídos.', 'Substituir base', go);
+        var ign = b.ignoradas.length ? ' ' + b.ignoradas.length + (b.ignoradas.length === 1 ? ' linha da aba de precificação ficou' : ' linhas da aba de precificação ficaram') + ' de fora por estarem sem nome de procedimento (#N/A): ' + b.ignoradas.map(function (x) { return x.linha; }).join(', ') + '.' : '';
+        if (S.procs) confirmar('Substituir a base de precificação?', b.nome + ' traz ' + b.procs.length + ' procedimentos e ' + b.ins.length + ' insumos. Preços, honorários, fichas técnicas e custos atuais serão substituídos.' + ign, 'Substituir base', go);
         else go();
       }).catch(function (e) { toast('Não foi possível importar a planilha: ' + (e && e.message || e) + '.'); });
     }

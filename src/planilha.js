@@ -7,6 +7,8 @@ const T = TBW;
 export function classificaInsumo(nome) {
   const s = T.semAcento(nome).trim();
   if (/tempo de cadeira|estrutura de atendimento/.test(s)) return 'cad';
+  if (/ponteira|transdutor/.test(s)) return 'imp';
+  if (/gel condutor/.test(s)) return 'mat';
   if (/nutrigen|biofeme|probiome|exame|laborat/.test(s)) return 'exa';
   if (/^chip |consumiveis ultraformer|^pdo /.test(s)) return 'imp';
   if (/canula|alcool|punch|campo cirurg|fio de nylon|agua para injec|^gase/.test(s)) return 'mat';
@@ -19,6 +21,9 @@ export function classificaProcedimento(nome) {
   const s = T.semAcento(nome).trim();
   if (/consulta|retorno|breve conversa/.test(s)) return 'con';
   if (/retirada de pontos/.test(s)) return 'out';
+  if (/eletropora|microagulh/.test(s)) return 'est';
+  if (/needle rf|ondas de choque|^sis$|biofeedback|ultras+o/.test(s)) return 'tec';
+  if (/testosterona.*(subcut|injet)/.test(s)) return 'sor';
   if (/implan|testosterona \d|gestrinona|estradiol|oxandrolona|tadalafila|drosperinona|nadh/.test(s)) return 'imp';
   if (/^ita /.test(s)) return 'ita';
   if (/ultraformer|laser/.test(s)) return 'tec';
@@ -138,9 +143,12 @@ export function lerPlanilha(XLSX, bytes, nomeArquivo, anterior) {
     if (/input tx cartao/.test(s) && cartao == null) cartao = +cell(wp, i + 1, c);
   }
   const procs = [];
+  let falhas = null;
   for (let r = ph + 1; r <= refP.e.r; r++) {
-    const ord = cell(wp, r, 1), nmP = cell(wp, r, 2);
+    const ord = cell(wp, r, 1), nmP = cell(wp, r, 2), cN = wp[XLSX.utils.encode_cell({ r, c: 2 })];
     if (ord == null || nmP == null || String(nmP).trim() === '') continue;
+    // linha quebrada (nome com #N/A, ordem zerada): procedimento apagado da lista sem apagar a linha
+    if ((cN && cN.t === 'e') || !(+ord > 0)) { (falhas = falhas || []).push({ linha: r + 1, ordem: ord, preco: cell(wp, r, colPr) }); continue; }
     const nome = String(nmP).replace(/\s+/g, ' ').trim(), ant = antP[T.semAcento(nome)];
     procs.push({
       id: 'p' + String(ord).padStart(3, '0'), o: +ord, n: nome, g: ant ? ant.g : classificaProcedimento(nome),
@@ -149,5 +157,5 @@ export function lerPlanilha(XLSX, bytes, nomeArquivo, anterior) {
     });
   }
   if (!procs.length) throw new Error('nenhum procedimento encontrado');
-  return { insumos, procs, t: isFinite(t) ? t : null, c: isFinite(cartao) ? cartao : null, nome: nomeArquivo };
+  return { insumos, procs, t: isFinite(t) ? t : null, c: isFinite(cartao) ? cartao : null, nome: nomeArquivo, ignoradas: falhas || [] };
 }
