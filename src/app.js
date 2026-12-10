@@ -61,7 +61,35 @@ export function iniciarApp(rootEl, ctx) {
     var k = ano + ':' + S.ver; if (memo.oK === k) return memo.o;
     memo.o = T.orcado(orcDoc(ano), S.procs || [], S.insumos || [], cfg()); memo.oK = k; return memo.o;
   }
-  function realDoc(ano, m) { return S.real[ym(ano, m)] || null; }
+  /* Realizado para a DRE: CMV pelo consumo (procedimentos realizados × ficha técnica) quando há produção do mês.
+     A compra de insumos continua no fluxo de caixa (fornecedores); sem produção do mês, fica a compra. */
+  function realAdjMap() {
+    if (memo.raV === S.ver) return memo.ra;
+    var out = {}, procs = S.procs || [], ins = S.insumos || [];
+    Object.keys(S.real).forEach(function (k) {
+      var d = S.real[k], p = S.prod[k];
+      if (!d || d.fonte === 'exemplo' || !d.dre || !p || !p.itens || !procs.length) { out[k] = d; return; }
+      var C = PR.consumoMes(p, S.prod.depara, procs, ins), dre = Object.assign({}, d.dre), det = Object.assign({}, d.det || {}), dd = Object.assign({}, det.dre || {}), compra = {};
+      PR.LINHAS_CMV.forEach(function (id) { compra[id] = +dre[id] || 0; dre[id] = C.dre[id]; dd[id] = C.det[id]; });
+      det.dre = dd;
+      out[k] = Object.assign({}, d, { dre: dre, det: det, cmvFonte: 'consumo', cmvCompra: compra, cmvSemFicha: C.semRec });
+    });
+    memo.ra = out; memo.raV = S.ver; return out;
+  }
+  function realDoc(ano, m) { return realAdjMap()[ym(ano, m)] || null; }
+  function listaMeses(ms) { // jan a jul, out · meses seguidos viram intervalo
+    var g = [], ini = null, ant = null;
+    ms.slice().sort(function (x, y) { return x - y; }).concat([99]).forEach(function (m) { if (ini == null) ini = m; else if (m !== ant + 1) { g.push(ini === ant ? mesNome(ini) : mesNome(ini) + ' a ' + mesNome(ant).toLowerCase()); ini = m; } ant = m; });
+    return g.join(', ');
+  }
+  function notaCMV(a, ms) {
+    var cons = ms.filter(function (m) { var r = realDoc(a, m); return r && r.cmvFonte === 'consumo'; }), comp = ms.filter(function (m) { return cons.indexOf(m) < 0; });
+    if (!ms.length || !cons.length && !S.procs) return '';
+    var cmpC = 0, cmpU = 0;
+    cons.forEach(function (m) { var r = realDoc(a, m); PR.LINHAS_CMV.forEach(function (id) { cmpC += r.cmvCompra[id] || 0; cmpU += +r.dre[id] || 0; }); });
+    return '<div class="banner info"><span><b>CMV pelo consumo.</b> ' + (cons.length ? 'De ' + listaMeses(cons) + ' o CMV é o que os procedimentos realizados usaram, pela ficha técnica: ' + R0(cmpU) + '. As compras de insumos desses meses (' + R0(cmpC) + ') ficam só no fluxo de caixa.' : '') +
+      (comp.length ? ' ' + listaMeses(comp) + (comp.length === 1 ? ' está' : ' estão') + ' pela compra, porque ainda não há procedimentos realizados importados.' : '') + '</span></div>';
+  }
   function ultimoReal(ano) { for (var m = 11; m >= 0; m--) if (realDoc(ano, m)) return m; return -1; }
   function realSerie(ano, kind) {
     var leaves = kind === 'dre' ? T.DRE_LEAVES : T.DFC_LEAVES, v = {}, has = [];
@@ -534,6 +562,7 @@ export function iniciarApp(rootEl, ctx) {
     if (vw === 'proc') sub = 'Margem de contribuição de cada procedimento realizado · quantidades do sistema da clínica, custos da precificação';
     var html = top(nome + ' · ' + a, sub, ctl) + '<div class="view">' + bannerEx();
     if (vw === 'proc') return html + vMargemProc() + '</div>';
+    if (kind === 'dre') html += notaCMV(a, vw === 'mensal' ? range(0, 11).filter(function (m) { return d.real.has[m]; }) : ixR);
     if (!d.o && !d.real.has.some(Boolean)) return html + '<div class="card empty"><h2>Sem orçamento e sem realizado para ' + a + '</h2><p class="note">' + (visaoCliente() ? 'A TBW ainda não lançou o orçamento nem o realizado deste ano. Escolha outro ano no seletor acima.' : 'Monte o orçamento no Planejamento ou importe o realizado na Integração ERP.') + '</p>' + (visaoCliente() ? '' : '<div class="row"><a class="btn pri" href="#orcamento">Abrir planejamento</a><a class="btn" href="#erp">Importar do ERP</a></div>') + '</div></div>';
     if (vw === 'cmp') {
       var siO = siAte(kind, a, ix[0], 'orc'), siR = siAte(kind, a, ix[0], 'real');
@@ -738,7 +767,7 @@ export function iniciarApp(rootEl, ctx) {
     // cascata + linhas
     var Lg = PR.porLinha(rows).map(function (g) { return { lbl: grupoNome(g.g), v: g.mc, dir: t.mc > 0 ? pct(g.mc / t.mc) : '', tip: grupoNome(g.g) + '\n' + g.k + ' procedimentos · ' + f0(g.q) + ' atendimentos\nReceita ' + R0(g.rec) + '\nMargem ' + R0(g.mc) + ' (' + pct(g.rec ? g.mc / g.rec : 0) + ')' }; });
     html += '<div class="grid g2"><div class="card"><header><div><h2>Da receita ao resultado</h2><p>Receita dos procedimentos menos os custos de cada atendimento' + (X.temF ? ' e os custos fixos do realizado' : '') + '</p></div></header>' + mpCascata(t, X.F, X.temF, hon) +
-      (X.D ? '<p class="note">Na DRE do período a receita foi ' + R0(X.D.rb) + ' e o EBITDA ' + R0(X.D.ebitda) + '. A diferença vem da data (produção × recebimento), dos custos que a DRE registra pela compra e não pelo uso' + (hon ? ' e do honorário médico, que na DRE sai como retirada' : '') + '.</p>' : '') + '</div>' +
+      (X.D ? '<p class="note">Na DRE do período a receita foi ' + R0(X.D.rb) + ' e o EBITDA ' + R0(X.D.ebitda) + '. A diferença vem da data (produção × recebimento)' + (hon ? ' e do honorário médico, que na DRE sai como retirada' : '') + '. O CMV da DRE usa o mesmo consumo pela ficha técnica.</p>' : '') + '</div>' +
       '<div class="card"><header><div><h2>Margem por linha de serviço</h2><p>Soma da margem dos procedimentos de cada linha</p></div></header>' + barrasH(Lg, 'Margem por linha de serviço', { W: 520, L: 175, Rm: 120 }) + '</div></div>';
     html += mpMensal(a);
     // tabela
@@ -1386,7 +1415,7 @@ export function iniciarApp(rootEl, ctx) {
   }
   function mesCurto(k) { return T.MESES[+k.slice(5) - 1].toLowerCase() + '/' + k.slice(2, 4); }
   function vSim() {
-    var c = simCfg(), r = SIM.calcula(S.real, c);
+    var c = simCfg(), r = SIM.calcula(realAdjMap(), c);
     var html = top('Simulador de custo-hora e reserva', r ? 'Base: média de ' + mesCurto(r.meses[0]) + ' a ' + mesCurto(r.meses[r.n - 1]) + ' (' + r.n + (r.n === 1 ? ' mês' : ' meses') + ' do realizado)' : 'Sem realizado para calcular', '') + '<div class="view">';
     if (!r) return html + '<div class="card empty"><h2>O simulador usa a média do realizado</h2><p class="note">' + (visaoCliente() ? 'A TBW ainda não lançou os meses realizados da clínica.' : 'Importe os meses realizados em Conexões para calcular o custo da hora e a reserva.') + '</p>' + (visaoCliente() ? '' : '<a class="btn pri" href="#erp">Abrir conexões</a>') + '</div></div>';
     var P = r.poltrona, Rv = r.reserva, NUM = function (k, rot, val, suf, ph) { return '<label class="f">' + rot + '<input class="inp n" id="sim-' + k + '" data-in="simv" data-k="' + k + '" value="' + esc(val) + '"' + (ph ? ' placeholder="' + esc(ph) + '"' : '') + '>' + (suf ? '<small class="muted">' + suf + '</small>' : '') + '</label>'; };

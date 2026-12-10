@@ -157,3 +157,28 @@ export function fixosMes(dre, ids, ehFixo) {
   });
   return { F, linhas };
 }
+
+/* ---------- CMV pelo consumo ----------
+   Insumos usados no mês = quantidade realizada de cada procedimento × ficha técnica.
+   Vai para a DRE no lugar da compra (a compra fica no fluxo de caixa). */
+export const LINHAS_CMV = ['cmv_med', 'cmv_imp', 'cmv_mat'];
+export function consumoMes(doc, depara, procs, insumos) {
+  const its = somaItens([doc]), mapa = resolve(its.map((x) => x.n), depara, procs);
+  const pm = T.procMapOf(procs), im = T.insMapOf(insumos);
+  const dre = { cmv_med: 0, cmv_imp: 0, cmv_mat: 0 }, det = { cmv_med: {}, cmv_imp: {}, cmv_mat: {} };
+  let semFicha = 0, semRec = 0;
+  its.forEach((it) => {
+    const id = mapa[it.n] && mapa[it.n].id, p = id ? pm[id] : null;
+    if (!p) { semFicha++; semRec += +it.liq || 0; return; }
+    const nm = String(it.n).replace(/\*/g, '').replace(/\s+/g, ' ').trim();
+    (p.r || []).forEach((r) => {
+      const i = im[r[0]], cat = i && T.CATS[i.cat], dest = cat && cat.dre;
+      if (!dest || !Object.prototype.hasOwnProperty.call(dre, dest)) return;
+      const v = (+r[1] || 0) * (+i.c || 0) * (+it.q || 0);
+      if (!v) return;
+      dre[dest] += v; det[dest][nm] = (det[dest][nm] || 0) + v;
+    });
+  });
+  LINHAS_CMV.forEach((k) => { dre[k] = r2(dre[k]); Object.keys(det[k]).forEach((n) => { det[k][n] = r2(det[k][n]); }); });
+  return { dre, det, semFicha, semRec: r2(semRec) };
+}

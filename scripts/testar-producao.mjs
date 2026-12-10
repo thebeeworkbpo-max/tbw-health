@@ -76,5 +76,16 @@ ok('por linha', L[0].g === 'sor' && L[0].mc === 90 && L[L.length - 1].g === 'tec
 const F = PR.fixosMes({ do_pes: 1000, do_ocu: 500, cmv_med: 300, csv_cad: 200, fin_desp: 50 }, ['cmv_med', 'csv_cad', 'do_pes', 'do_ocu', 'fin_desp'], (id) => /^do_|^csv_cad|^fin_desp/.test(id));
 ok('custos fixos do mês', F.F === 1750 && !F.linhas.cmv_med, F);
 
+// ---------- CMV pelo consumo ----------
+const ins2 = [{ id: 'i1', n: 'Tirzepatida', c: 300, cat: 'med' }, { id: 'i2', n: 'Seringa', c: 0.5, cat: 'mat' }, { id: 'i3', n: 'Kit', c: 40, cat: 'imp' }, { id: 'i4', n: 'Tempo de cadeira', c: 50, cat: 'cad' }];
+const procs2 = [{ id: 'p1', o: 1, n: 'Tirzepatida 2,5 mg', g: 'sor', pr: 336, h: 0.2, r: [['i1', 0.1], ['i2', 2], ['i4', 1]] }, { id: 'p2', o: 2, n: 'Implante', g: 'imp', pr: 0, h: 0.6, r: [['i3', 1]] }];
+const C = PR.consumoMes({ itens: { 'Tirzepatida 2,5 mg': { q: 10, liq: 3360 }, '*Implante*': { q: 3, liq: 0 }, 'Sem ficha X': { q: 1, liq: 90 } } }, null, procs2, ins2);
+ok('consumo medicamentos', perto(C.dre.cmv_med, 300), C);
+ok('consumo materiais', perto(C.dre.cmv_mat, 10), C);
+ok('consumo implantes', perto(C.dre.cmv_imp, 120), C);
+ok('tempo de cadeira não é CMV', !C.det.cmv_med['Tempo de cadeira'] && perto(C.dre.cmv_med + C.dre.cmv_mat + C.dre.cmv_imp, 430), C);
+ok('detalhe por procedimento', perto(C.det.cmv_imp.Implante, 120) && perto(C.det.cmv_med['Tirzepatida 2,5 mg'], 300), C.det);
+ok('sem ficha contado à parte', C.semFicha === 1 && C.semRec === 90, C);
+
 if (falhas) { console.error(falhas + ' teste(s) falharam'); process.exit(1); }
 console.log('produção: todos os testes passaram');
