@@ -454,3 +454,5 @@ table.t.ch-mini td.nm small, table.t.ch-tab td.nm small { display: block; }
   .ch-hero.mini { display: grid; grid-template-columns: 1fr 1fr; gap: 10px 14px; padding: 14px 16px; }
   .ch-hero.mini > div { padding: 0; border-left: 0; }
 }
+
+.btn.warn-b { border-color: color-mix(in srgb, var(--amber) 60%, transparent); color: var(--warn); background: var(--warn-bg); }

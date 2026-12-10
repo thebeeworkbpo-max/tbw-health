@@ -47,7 +47,7 @@ export function iniciarApp(rootEl, ctx) {
       prec: { q: '', g: '', st: '', forma: 'pix', sort: 'o', dir: 1 },
       ins: { q: '', cat: '' }, sel: null, meta: null,
       dreView: 'cmp', dreBase: 'real', dreFmt: 'ambos', dfcView: 'cmp', dfcBase: 'real', open: {},
-      imp: null, impB: null, impC: null, conc: { mes: null, q: '', conta: '' }, of: { cfg: null, busy: false }, sim: { local: {}, proc: null, dur: 60 }, mp: { rk: 'maiores', top: '15', q: '', sort: 'mc', dir: -1, dp: false }, ch: { aba: 'geral', rk: 'melhores', top: '15', q: '', g: '', rc: '', so: '', sort: 'mcHora', dir: -1, forma: 'pix', base: null, tq: '', tso: '' }, impP: null, orcCresc: 5, modal: null, toast: null, pend: false
+      imp: null, impB: null, impC: null, conc: { mes: null, q: '', conta: '' }, of: { cfg: null, busy: false }, sim: { local: {}, proc: null, dur: 60 }, mp: { rk: 'maiores', top: '15', q: '', sort: 'mc', dir: -1, dp: false }, pr: { q: '', g: '', f: '', novo: null }, ch: { aba: 'geral', rk: 'melhores', top: '15', q: '', g: '', rc: '', so: '', sort: 'mcHora', dir: -1, forma: 'pix', base: null, tq: '', tso: '' }, impP: null, orcCresc: 5, modal: null, toast: null, pend: false
     }
   };
   var REQ = ['config/geral', 'base/insumos', 'base/procedimentos', 'orcamento', 'realizado', 'erp/depara', 'erp/config', 'banco', 'cartao', 'conexoes/openfinance', 'simulador/config', 'producao', 'estrutura/config'];
@@ -224,6 +224,7 @@ export function iniciarApp(rootEl, ctx) {
     { id: 'sim', n: 'Simulador', ic: '<rect x="5" y="3" width="14" height="18" rx="2"/><path d="M8 7h8M8 11h2M12 11h2M16 11h0M8 15h2M12 15h2M8 18h2M12 18h4"/>' },
     { id: 'custohora', n: 'Custo-hora', ic: '<circle cx="12" cy="12" r="9"/><path d="M12 7v5l3.5 2"/>' },
     { id: 'precificacao', n: 'Precificação', sec: 'Custos', ic: '<path d="M3 12V4h8l10 10-8 8L3 12z"/><circle cx="7.5" cy="8.5" r="1.5"/>' },
+    { id: 'procedimentos', n: 'Procedimentos', ic: '<rect x="5" y="4" width="14" height="17" rx="2"/><path d="M9 3h6v3H9zM8.5 11h7M8.5 15h5"/>' },
     { id: 'insumos', n: 'Insumos CMV · CSV', ic: '<path d="M9 3h6M10 3v6l-5 9a2 2 0 0 0 2 3h10a2 2 0 0 0 2-3l-5-9V3"/>' },
     { id: 'erp', n: 'Conexões', sec: 'Dados', ic: '<path d="M8 7V3M16 7V3M6 7h12v4a6 6 0 0 1-12 0V7zM12 17v4"/>' },
     { id: 'conc', n: 'Conciliação', ic: '<path d="M4 7h11M4 7l3-3M4 7l3 3M20 17H9M20 17l-3-3M20 17l-3 3"/>' },
@@ -324,6 +325,7 @@ export function iniciarApp(rootEl, ctx) {
     switch (v) {
       case 'precificacao': return vPrec();
       case 'insumos': return vIns();
+      case 'procedimentos': return vProcs();
       case 'orcamento': return vOrc();
       case 'dre': return vDem('dre');
       case 'dfc': return vDem('dfc');
@@ -440,6 +442,44 @@ export function iniciarApp(rootEl, ctx) {
       '<div class="card"><header><h3>Preço sugerido pela margem-alvo</h3></header><div class="row"><label class="f">Margem-alvo no PIX (%)<input class="inp n" id="pp-meta" data-in="pmeta" value="' + esc(nf1.format(meta * 100)) + '" style="width:120px"></label><p class="note" style="flex:1">' + alvoTxt + '</p>' +
       (typeof alvo === 'number' ? '<button class="btn pri" data-act="paplica" data-v="' + alvo + '"' + dis() + '>Aplicar preço</button>' : '') + '</div></div>' +
       '</div></aside>';
+  }
+
+  /* ================= Procedimentos (cadastro) ================= */
+  function vProcs() {
+    var F = S.ui.pr, q = T.semAcento(F.q), im = insMap(), c = cfg(), procs = S.procs || [];
+    var cmvDe = function (p) { return T.unit(p, c, im).cmv; };
+    var semPreco = function (p) { return !(+p.pr > 0); }, semFicha = function (p) { return !(p.r || []).length; }, semTempo = function (p) { return !(+p.ts > 0); };
+    var cnt = { sp: procs.filter(semPreco).length, sf: procs.filter(semFicha).length, st: procs.filter(semTempo).length, pl: procs.filter(function (p) { return p.plat; }).length };
+    var list = procs.filter(function (p) {
+      return p.id === F.novo || ((!F.g || p.g === F.g) && (!q || T.semAcento(p.n).indexOf(q) >= 0) &&
+        (F.f === 'sp' ? semPreco(p) : F.f === 'sf' ? semFicha(p) : F.f === 'st' ? semTempo(p) : F.f === 'pl' ? !!p.plat : true));
+    }).sort(function (a, b) { return (a.id === F.novo ? -1 : 0) - (b.id === F.novo ? -1 : 0) || a.o - b.o; });
+    var gOpts = T.GRUPOS.map(function (g) { return [g.id, g.n]; }), d = dis();
+    var rows = list.map(function (p) {
+      var nf = (p.r || []).length, cm = nf ? cmvDe(p) : 0;
+      return '<tr' + (p.id === F.novo ? ' class="sel"' : '') + '><td class="n muted">' + p.o + '</td>' +
+        '<td class="nm" style="min-width:260px"><input class="inp cell" id="pr-n-' + p.id + '" data-in="prnome" data-id="' + p.id + '" value="' + esc(p.n) + '"' + d + ' aria-label="Nome do procedimento">' + (p.plat ? '<small class="muted">cadastrado na plataforma</small>' : '') + '</td>' +
+        '<td style="width:200px">' + sel('pr-g-' + p.id, gOpts, p.g, 'data-in="prg" data-id="' + p.id + '" aria-label="Linha de receita"' + d) + '</td>' +
+        '<td class="n" style="width:110px"><input class="inp cell n" id="pr-pr-' + p.id + '" data-in="prpr" data-id="' + p.id + '" value="' + esc(inNum(+p.pr || 0, 1)) + '" placeholder="sem preço"' + d + ' aria-label="Preço PIX"></td>' +
+        '<td class="n" style="width:84px"><input class="inp cell n" id="pr-h-' + p.id + '" data-in="prh" data-id="' + p.id + '" value="' + esc(nf1.format((+p.h || 0) * 100).replace(/,0$/, '')) + '"' + d + ' aria-label="Honorário (%)"></td>' +
+        '<td class="n" style="width:96px"><input class="inp cell n" id="pr-x-' + p.id + '" data-in="prx" data-id="' + p.id + '" value="' + esc(inNum(+p.x || 0, 1)) + '" placeholder="0"' + d + ' aria-label="Custo extra"></td>' +
+        '<td class="nowrap"><button class="btn sm' + (nf ? '' : ' warn-b') + '" data-act="prficha" data-id="' + p.id + '">' + (nf ? nf + (nf === 1 ? ' insumo' : ' insumos') + ' · CMV ' + R0(cm) : 'Montar ficha') + '</button></td>' +
+        '<td class="n" style="width:76px"><input class="inp cell n" id="pr-ts-' + p.id + '" data-in="chts" data-id="' + p.id + '" value="' + (+p.ts > 0 ? p.ts : '') + '" placeholder="min"' + d + ' aria-label="Tempo de sala"></td>' +
+        '<td class="n" style="width:76px"><input class="inp cell n" id="pr-tm-' + p.id + '" data-in="chtm" data-id="' + p.id + '" value="' + (+p.tm > 0 ? p.tm : '') + '" placeholder="= sala"' + d + ' aria-label="Tempo do médico"></td>' +
+        '<td style="width:190px">' + selRecurso('pr-rc-' + p.id, p) + '</td>' +
+        '<td class="nowrap">' + (S.canWrite ? '<button class="btn ghost sm" data-act="pdup" data-id="' + p.id + '" title="Duplicar">Duplicar</button><button class="btn ghost danger" data-act="pdel" data-id="' + p.id + '" aria-label="Excluir procedimento">✕</button>' : '') + '</td></tr>';
+    }).join('');
+    var tiles = '<div class="kpis">' + kpi('Procedimentos', f0(procs.length), cnt.pl ? cnt.pl + (cnt.pl === 1 ? ' cadastrado' : ' cadastrados') + ' na plataforma' : 'todos vindos da planilha de precificação') +
+      kpi('Sem preço', f0(cnt.sp), 'não entram na margem', cnt.sp ? 'bad' : 'good') + kpi('Sem ficha técnica', f0(cnt.sf), 'CMV zero no consumo da DRE', cnt.sf ? 'bad' : 'good') +
+      kpi('Sem tempo', f0(cnt.st), 'ficam fora do custo-hora', cnt.st ? 'bad' : 'good') + '</div>';
+    return top('Procedimentos · cadastro', procs.length + ' procedimentos · nome, linha de receita, preço, honorário, ficha técnica, tempos e recurso', '<button class="btn pri" data-act="pnovo"' + d + '>Novo procedimento</button>') +
+      '<div class="view">' + roBanner() + tiles +
+      '<div class="spread"><div class="row"><input class="inp" id="pr-busca" type="search" placeholder="Buscar procedimento" value="' + esc(F.q) + '" data-in="prq" style="width:260px">' +
+      sel('pr-gf', [['', 'Todas as linhas']].concat(gOpts), F.g, 'data-in="prgf" aria-label="Filtrar linha"') + '</div>' +
+      seg('prf', [['', 'Todos'], ['sp', 'Sem preço · ' + cnt.sp], ['sf', 'Sem ficha · ' + cnt.sf], ['st', 'Sem tempo · ' + cnt.st], ['pl', 'Da plataforma · ' + cnt.pl]], F.f) + '</div>' +
+      '<div class="tw max" data-keep="procs"><table class="t"><thead><tr><th class="n">#</th><th>Procedimento</th><th>Linha de receita</th><th class="n">Preço PIX (R$)</th><th class="n">Honorário (%)</th><th class="n">Custo extra (R$)</th><th>Ficha técnica</th><th class="n">Sala (min)</th><th class="n">Médico (min)</th><th>Recurso</th><th></th></tr></thead><tbody>' +
+      (rows || '<tr><td colspan="11" class="muted">Nenhum procedimento com esses filtros.</td></tr>') + '</tbody></table></div>' +
+      '<p class="note">Tudo aqui salva ao sair do campo. "Ficha técnica" abre o painel do procedimento, onde se adicionam os insumos e aparecem a margem e o preço sugerido; os insumos são cadastrados em Insumos CMV · CSV. Procedimentos criados aqui continuam quando a planilha de precificação é carregada de novo.</p></div>';
   }
 
   /* ================= Insumos ================= */
@@ -2000,7 +2040,7 @@ export function iniciarApp(rootEl, ctx) {
   /* ================= Modal, toast e tooltip ================= */
   function overlays() {
     var h = '';
-    if (S.ui.view === 'precificacao' && S.ui.sel) h += drawer();
+    if ((S.ui.view === 'precificacao' || S.ui.view === 'procedimentos') && S.ui.sel) h += drawer();
     if (S.ui.modal) h += '<div class="modal-bg"><div class="modal" role="dialog" aria-modal="true"><h2>' + esc(S.ui.modal.t) + '</h2><p>' + esc(S.ui.modal.m) + '</p>' + (S.ui.modal.input != null ? '<input class="inp" id="modal-in" value="' + esc(S.ui.modal.input) + '" aria-label="Valor">' : '') + '<div class="row" style="justify-content:flex-end">' + (S.ui.modal.fn ? '<button class="btn" data-act="mno">Cancelar</button>' : '') + '<button class="btn pri" data-act="myes">' + esc(S.ui.modal.ok || 'Confirmar') + '</button></div></div></div>';
     if (S.ui.toast) h += '<div class="toast" role="status">' + esc(S.ui.toast) + '</div>';
     return h;
@@ -2114,16 +2154,25 @@ export function iniciarApp(rootEl, ctx) {
     erlin: function (b) { var id = b.dataset.id, g = b.dataset.g; estSet(function (d) { d.recursos.forEach(function (r) { var i = r.linhas.indexOf(g); if (r.id === id) { if (i >= 0) r.linhas.splice(i, 1); else r.linhas.push(g); } else if (i >= 0) r.linhas.splice(i, 1); }); }); },
     pnovo: function () {
       if (!S.canWrite) return;
+      if (S.ui.view === 'procedimentos') {
+        var n = novoProc({ g: S.ui.pr.g || 'est' }); S.ui.pr.novo = n.id; render();
+        var el = document.getElementById('pr-n-' + n.id); if (el) { el.focus(); el.select(); } return;
+      }
       var p = novoProc({ g: S.ui.prec.g || 'est' });
       S.ui.prec.st = ''; S.ui.prec.q = ''; S.ui.sel = p.id; S.ui.meta = null; render(); focaNome();
     },
-    pdup: function () {
-      var o = proc(); if (!o || !S.canWrite) return;
-      var p = novoProc({ n: o.n + ' (cópia)', g: o.g, pr: o.pr, h: o.h, x: o.x, r: clone(o.r || []) });
-      S.ui.sel = p.id; S.ui.meta = null; render(); focaNome(); toast('Cópia criada como #' + p.o + '. Ajuste o nome, o preço e a ficha técnica.');
+    pdup: function (b) {
+      var o = (b && b.dataset.id ? procMap()[b.dataset.id] : null) || proc(); if (!o || !S.canWrite) return;
+      var d = { n: o.n + ' (cópia)', g: o.g, pr: o.pr, h: o.h, x: o.x, r: clone(o.r || []) }; ['ts', 'tm', 'rc'].forEach(function (k) { if (o[k] != null) d[k] = o[k]; });
+      var p = novoProc(d);
+      if (S.ui.view === 'procedimentos' && !S.ui.sel) { S.ui.pr.novo = p.id; render(); var el = document.getElementById('pr-n-' + p.id); if (el) { el.focus(); el.select(); } }
+      else { S.ui.sel = p.id; S.ui.meta = null; render(); focaNome(); }
+      toast('Cópia criada como #' + p.o + '. Ajuste o nome, o preço e a ficha técnica.');
     },
-    pdel: function () {
-      var p = proc(); if (!p || !S.canWrite) return;
+    prficha: function (b) { S.ui.sel = b.dataset.id; S.ui.meta = null; render(); },
+    prf: function (b) { S.ui.pr.f = b.dataset.v; S.ui.pr.novo = null; render(); },
+    pdel: function (b) {
+      var p = (b && b.dataset.id ? procMap()[b.dataset.id] : null) || proc(); if (!p || !S.canWrite) return;
       var anos = Object.keys(S.orcs || {}).filter(function (a) { var o = S.orcs[a]; return o && o.vol && o.vol[p.id]; });
       if (anos.length) { toast('Este procedimento está no orçamento de ' + anos.join(' e ') + '. Tire-o do orçamento antes de excluir.'); return; }
       var R = PR.resolve(nomesProd(), S.prod.depara, S.procs), lig = Object.keys(R).filter(function (n) { return R[n].id === p.id; });
@@ -2133,7 +2182,7 @@ export function iniciarApp(rootEl, ctx) {
         S.procs = S.procs.filter(function (x) { return x.id !== p.id; });
         var mp = (S.prod.depara || {}).map || {}, man = Object.keys(mp).filter(function (k) { return mp[k] === p.id; });
         if (man.length) { var d = Object.assign({}, S.prod.depara); d.map = Object.assign({}, mp); man.forEach(function (k) { delete d.map[k]; }); d.atualizadoEm = iso(); d.por = S.uid || null; S.prod.depara = d; save('producao/depara', function () { return S.prod.depara; }, 300); }
-        S.ui.sel = null; touch(); saveProcs(); toast(p.n + ' excluído da precificação.'); render();
+        S.ui.sel = null; if (S.ui.pr.novo === p.id) S.ui.pr.novo = null; touch(); saveProcs(); toast(p.n + ' excluído da precificação.'); render();
       });
     },
     mpcria: function (b) {
@@ -2216,6 +2265,13 @@ export function iniciarApp(rootEl, ctx) {
     mes: function (t) { S.ui.mes = +t.value; if (S.ui.per === 'ano') S.ui.per = 'ytd'; render(); },
     pq: function (t) { S.ui.prec.q = t.value; render(); },
     pg: function (t) { S.ui.prec.g = t.value; render(); },
+    prq: function (t) { S.ui.pr.q = t.value; S.ui.pr.novo = null; render(); },
+    prgf: function (t) { S.ui.pr.g = t.value; S.ui.pr.novo = null; render(); },
+    prnome: function (t) { var v = t.value.replace(/\s+/g, ' ').trim(); if (!v) { later(true); return; } editProcId(t.dataset.id, function (p) { p.n = v; }); },
+    prg: function (t) { editProcId(t.dataset.id, function (p) { p.g = t.value; }); },
+    prpr: function (t) { var v = Math.max(0, parseBR(t.value)); editProcId(t.dataset.id, function (p) { p.pr = Math.round(v * 100) / 100; }); },
+    prh: function (t) { var v = parseBR(t.value) / 100; editProcId(t.dataset.id, function (p) { p.h = Math.min(0.95, Math.max(0, v)); }); },
+    prx: function (t) { var v = Math.max(0, parseBR(t.value)); editProcId(t.dataset.id, function (p) { p.x = Math.round(v * 100) / 100; }); },
     chq: function (t) { S.ui.ch.q = t.value; render(); },
     chtq: function (t) { S.ui.ch.tq = t.value; render(); },
     chg: function (t) { S.ui.ch.g = t.value; render(); },
@@ -2336,13 +2392,13 @@ export function iniciarApp(rootEl, ctx) {
   });
   document.addEventListener('change', function (e) {
     var t = e.target; if (!t.dataset || !t.dataset.in) return;
-    if (t.dataset.in === 'pq' || t.dataset.in === 'iq' || t.dataset.in === 'cq' || t.dataset.in === 'mpq' || t.dataset.in === 'chq' || t.dataset.in === 'chtq') return;
+    if (t.dataset.in === 'pq' || t.dataset.in === 'iq' || t.dataset.in === 'cq' || t.dataset.in === 'mpq' || t.dataset.in === 'chq' || t.dataset.in === 'chtq' || t.dataset.in === 'prq') return;
     var f = IN[t.dataset.in]; if (f) f(t, e);
     if (S.ui.pend) later(true);
   });
   document.addEventListener('input', function (e) {
     var t = e.target; if (!t.dataset) return;
-    if (t.dataset.in === 'pq' || t.dataset.in === 'iq' || t.dataset.in === 'cq' || t.dataset.in === 'mpq' || t.dataset.in === 'chq' || t.dataset.in === 'chtq') IN[t.dataset.in](t);
+    if (t.dataset.in === 'pq' || t.dataset.in === 'iq' || t.dataset.in === 'cq' || t.dataset.in === 'mpq' || t.dataset.in === 'chq' || t.dataset.in === 'chtq' || t.dataset.in === 'prq') IN[t.dataset.in](t);
   });
   document.addEventListener('keydown', function (e) {
     if (e.key === 'Enter' && e.target.classList && e.target.classList.contains('inp') && e.target.tagName === 'INPUT') { e.target.blur(); }
