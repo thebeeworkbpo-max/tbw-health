@@ -1,0 +1,80 @@
+// Testes do cálculo de margem por procedimento (src/producao.js)
+import * as PR from '../src/producao.js';
+
+let falhas = 0;
+function ok(nome, cond, info) { if (!cond) { falhas++; console.error('FALHOU:', nome, info === undefined ? '' : JSON.stringify(info)); } }
+const perto = (a, b, tol) => Math.abs(a - b) <= (tol || 0.01);
+
+// ---------- nomes e correspondência ----------
+const procs = [
+  { id: 'p101', o: 101, n: 'NOVO Tirzepatida 5mg (0,2 ml)', g: 'sor', pr: 400, h: 0.2, x: 0, r: [['i1', 0.2]] },
+  { id: 'p104', o: 104, n: 'NOVO Tirzepatida 10mg (0,4 ml)', g: 'sor', pr: 616, h: 0.2, x: 0, r: [['i1', 0.4]] },
+  { id: 'p106', o: 106, n: 'NOVO Tirzepatida 2,5 mg (0,1 ml)', g: 'sor', pr: 336, h: 0.2, x: 0, r: [['i1', 0.1]] },
+  { id: 'p011', o: 11, n: 'Gripe', g: 'sor', pr: 200, h: 0.2, x: 0, r: [] },
+  { id: 'p062', o: 62, n: 'EletroporaçãoPDRN fine+Rdiofrequência', g: 'est', pr: 1600, h: 0.2, x: 0, r: [] },
+  { id: 'p064', o: 64, n: 'Eletroporação Triple + Radiofrequência', g: 'est', pr: 1600, h: 0.2, x: 0, r: [] },
+  { id: 'p190', o: 190, n: 'Microagulhamento Triple', g: 'est', pr: 2000, h: 0.2, x: 0, r: [] }
+];
+ok('chave tira asteriscos e NOVO', PR.chave('  *Gripe* ') === 'gripe' && PR.chave('NOVO  Ferro') === 'ferro');
+ok('nome igual', PR.sugere('*Gripe*', procs).id === 'p011');
+ok('tirzepatida 2,5', PR.sugere('NOVO Tirzepatida 2,5 mg ( 10 UI )', procs).id === 'p106', PR.sugere('NOVO Tirzepatida 2,5 mg ( 10 UI )', procs));
+ok('tirzepatida 5', PR.sugere('NOVO Tirzepatida  5mg  (20 UI)', procs).id === 'p101');
+ok('tirzepatida 10', PR.sugere('NOVO Tirzepatida 10mg ( 40UI)', procs).id === 'p104');
+ok('mesoterapia vira eletroporação', PR.sugere('Mesoterapia Triple + Radiofrequência', procs).id === 'p064');
+ok('palavras coladas', PR.sugere('Mesoterapia PDRN fine + Radiofrequência', procs).id === 'p062');
+ok('sem correspondência', PR.sugere('Compressão mão', procs).id === '');
+const R = PR.resolve(['*Gripe*', 'Compressão mão', 'Dipirona 500mg'], { map: { [PR.chave('Compressão mão')]: 'p011', [PR.chave('Dipirona 500mg')]: '' } }, procs);
+ok('de-para manual', R['Compressão mão'].id === 'p011' && R['Compressão mão'].como === 'manual');
+ok('de-para manual vazio', R['Dipirona 500mg'].id === '' && R['Dipirona 500mg'].como === 'sem');
+ok('automático igual', R['*Gripe*'].como === 'igual');
+const R2 = PR.resolve(['Compressão mão'], { map: { [PR.chave('Compressão mão')]: 'p999' } }, procs);
+ok('de-para para procedimento que saiu da base volta à sugestão', R2['Compressão mão'].como === 'sem');
+
+// ---------- leitura do relatório ----------
+const aoa = [
+  ['Relatório de procedimentos'],
+  ['Data', 'Procedimento', 'Qtd', 'Valor Total', 'Desconto', 'Líquido'],
+  ['05/01/2026', 'Gripe', 1, 200, 0, 200],
+  ['20/01/2026', 'Gripe', 2, 400, 40, 360],
+  ['02/02/2026', 'NOVO Tirzepatida 2,5 mg ( 10 UI )', 1, 'R$ 420,00', '20,00', ''],
+  ['', 'Total', 4, 1020, 60, 960]
+];
+const hr = 1, cols = { data: 0, proc: 1, qtd: 2, bruto: 3, desc: 4, liq: 5 };
+ok('cabeçalho', PR.cabecalhoProd(aoa[1].map((x) => String(x).toLowerCase().normalize('NFD').replace(/[̀-ͯ]/g, ''))));
+const P = PR.producaoDaPlanilha(aoa, hr, cols);
+ok('meses', Object.keys(P.meses).sort().join() === '2026-01,2026-02', Object.keys(P.meses));
+ok('soma do mês', P.meses['2026-01'].itens.Gripe.q === 3 && P.meses['2026-01'].itens.Gripe.liq === 560, P.meses['2026-01']);
+ok('líquido calculado pelo bruto − desconto', P.meses['2026-02'].itens['NOVO Tirzepatida 2,5 mg ( 10 UI )'].liq === 400, P.meses['2026-02']);
+ok('linha de total ignorada', P.ign === 1 && P.n === 3, P);
+const P2 = PR.producaoDaPlanilha([['Procedimento', 'Valor'], ['Gripe', 200], ['Gripe', 180]], 0, { proc: 0, liq: 1 }, '2026-08');
+ok('sem data e sem quantidade: uma linha = um atendimento no mês escolhido', P2.meses['2026-08'].itens.Gripe.q === 2 && P2.meses['2026-08'].itens.Gripe.liq === 380, P2);
+
+// ---------- margem ----------
+const insumos = [{ id: 'i1', n: 'Tirzepatida', u: 'ml', c: 300, cat: 'med' }];
+const cfg = { t: 0.14, c: 0.06, modo: 'revisado' };
+// revisado, PIX puro: impostos 14%, honorário 20%, insumo 0,1 ml × 300 = 30 por dose
+const it = [{ n: 'NOVO Tirzepatida 2,5 mg ( 10 UI )', q: 10, bruto: 3360, desc: 0, liq: 3360 }, { n: 'Compressão mão', q: 1, bruto: 40, desc: 0, liq: 40 }];
+const mapa = PR.resolve(it.map((x) => x.n), null, procs);
+const M = PR.margens(it, mapa, procs, insumos, cfg, { mix: 0 });
+const r = M.rows[0];
+ok('impostos 14%', perto(r.imp, 470.4), r);
+ok('honorário 20%', perto(r.hon, 672), r);
+ok('insumos pela ficha', perto(r.cmv, 300), r);
+ok('margem', perto(r.mc, 3360 - 470.4 - 672 - 300), r);
+ok('sem correspondência fica fora', M.sem.length === 1 && M.semRec === 40, M.sem);
+const Ms = PR.margens(it, mapa, procs, insumos, cfg, { mix: 0, semHonorario: true });
+ok('sem honorário', perto(Ms.rows[0].mc, 3360 - 470.4 - 300), Ms.rows[0]);
+// cartão: revisado, I = E / (1 − t − c) → impostos t, taxa c, honorário h sobre o cartão
+const Mc = PR.margens(it, mapa, procs, insumos, cfg, { mix: 1 });
+ok('cartão: impostos + taxa', perto(Mc.rows[0].imp, 3360 * 0.2), Mc.rows[0]);
+
+const rows = [{ mc: 60, g: 'sor', rec: 100, q: 1 }, { mc: 30, g: 'sor', rec: 60, q: 1 }, { mc: 10, g: 'est', rec: 50, q: 2 }, { mc: -5, g: 'tec', rec: 10, q: 1 }];
+let ac = 0; rows.forEach((x) => { ac += Math.max(0, x.mc); x.acum = ac / 100; });
+ok('pareto 80%', PR.pareto(rows, 0.8) === 2);
+const L = PR.porLinha(rows);
+ok('por linha', L[0].g === 'sor' && L[0].mc === 90 && L[L.length - 1].g === 'tec', L);
+const F = PR.fixosMes({ do_pes: 1000, do_ocu: 500, cmv_med: 300, csv_cad: 200, fin_desp: 50 }, ['cmv_med', 'csv_cad', 'do_pes', 'do_ocu', 'fin_desp'], (id) => /^do_|^csv_cad|^fin_desp/.test(id));
+ok('custos fixos do mês', F.F === 1750 && !F.linhas.cmv_med, F);
+
+if (falhas) { console.error(falhas + ' teste(s) falharam'); process.exit(1); }
+console.log('produção: todos os testes passaram');

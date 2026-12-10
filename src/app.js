@@ -2,6 +2,7 @@ import TBW from './engine.js';
 import { lerPlanilha } from './planilha.js';
 import * as CX from './conexoes.js';
 import * as SIM from './simulador.js';
+import * as PR from './producao.js';
 
 export function iniciarApp(rootEl, ctx) {
   'use strict';
@@ -38,18 +39,18 @@ export function iniciarApp(rootEl, ctx) {
   /* ================= Estado ================= */
   var S = {
     db: null, user: null, dl: null, uid: null, canWrite: true, ready: false, noDb: false, slow: false,
-    cfg: null, insumos: null, procs: null, orcs: {}, real: {}, depara: {}, erpcfg: {}, banco: {}, cartao: {}, ofin: null, simDoc: null,
+    cfg: null, insumos: null, procs: null, orcs: {}, real: {}, depara: {}, erpcfg: {}, banco: {}, cartao: {}, prod: {}, ofin: null, simDoc: null,
     got: {}, ver: 0, saving: 0, lastSave: null,
     ui: {
       view: 'visao', ano: null, mes: null, per: 'ytd',
       prec: { q: '', g: '', st: '', forma: 'pix', sort: 'o', dir: 1 },
       ins: { q: '', cat: '' }, sel: null, meta: null,
       dreView: 'cmp', dreBase: 'real', dfcView: 'cmp', dfcBase: 'real', open: {},
-      imp: null, impB: null, impC: null, conc: { mes: null, q: '', conta: '' }, of: { cfg: null, busy: false }, sim: { local: {}, proc: null, dur: 60 }, orcCresc: 5, modal: null, toast: null, pend: false
+      imp: null, impB: null, impC: null, conc: { mes: null, q: '', conta: '' }, of: { cfg: null, busy: false }, sim: { local: {}, proc: null, dur: 60 }, mp: { hon: true, rk: 'maiores', top: '15', q: '', sort: 'mc', dir: -1, dp: false }, impP: null, orcCresc: 5, modal: null, toast: null, pend: false
     }
   };
-  var REQ = ['config/geral', 'base/insumos', 'base/procedimentos', 'orcamento', 'realizado', 'erp/depara', 'erp/config', 'banco', 'cartao', 'conexoes/openfinance', 'simulador/config'];
-  var COLS = { orcamento: 'orcs', realizado: 'real', banco: 'banco', cartao: 'cartao' };
+  var REQ = ['config/geral', 'base/insumos', 'base/procedimentos', 'orcamento', 'realizado', 'erp/depara', 'erp/config', 'banco', 'cartao', 'conexoes/openfinance', 'simulador/config', 'producao'];
+  var COLS = { orcamento: 'orcs', realizado: 'real', banco: 'banco', cartao: 'cartao', producao: 'prod' };
 
   function cfg() { var c = S.cfg || {}; return { t: c.t != null ? +c.t : 0.14, c: c.c != null ? +c.c : 0.06, modo: c.modo || 'planilha', fc: c.fc > 0 ? +c.fc : null, meta: c.meta != null ? +c.meta : 0.35, clinica: c.clinica || (ctx.clinica ? ctx.clinica.nome : 'TBW Health'), ano: c.ano, origem: c.origem }; }
   var memo = {};
@@ -153,6 +154,7 @@ export function iniciarApp(rootEl, ctx) {
     subCol('realizado', function (docs) { S.real = docs; });
     subCol('banco', function (docs) { S.banco = docs; });
     subCol('cartao', function (docs) { S.cartao = docs; });
+    subCol('producao', function (docs) { S.prod = docs; });
     subDoc('conexoes/openfinance', function (d) { S.ofin = d; });
     subDoc('simulador/config', function (d) { if (!W.timers['simulador/config']) S.simDoc = d; });
   }
@@ -526,8 +528,12 @@ export function iniciarApp(rootEl, ctx) {
     var viewK = kind + 'View', baseK = kind + 'Base', vw = S.ui[viewK];
     var faltam = ix.filter(function (m) { return !d.real.has[m]; });
     var sub = kind === 'dre' ? 'Regime de competência · orçado do planejamento, realizado do ERP' : 'Regime de caixa (método direto) · orçado do planejamento, realizado do ERP';
-    var ctl = anoCtl() + (vw === 'cmp' ? perCtl() : '') + seg(viewK, [['cmp', 'Orçado × realizado'], ['mensal', 'Mês a mês']], vw) + '<button class="btn" data-act="exp-' + kind + '">Exportar Excel</button>';
+    if (kind !== 'dre' && vw === 'proc') vw = 'cmp';
+    var abas = [['cmp', 'Orçado × realizado'], ['mensal', 'Mês a mês']].concat(kind === 'dre' ? [['proc', 'Margem por procedimento']] : []);
+    var ctl = anoCtl() + (vw === 'cmp' || vw === 'proc' ? perCtl() : '') + seg(viewK, abas, vw) + '<button class="btn" data-act="exp-' + (vw === 'proc' ? 'mproc' : kind) + '">Exportar Excel</button>';
+    if (vw === 'proc') sub = 'Margem de contribuição de cada procedimento realizado · quantidades do sistema da clínica, custos da precificação';
     var html = top(nome + ' · ' + a, sub, ctl) + '<div class="view">' + bannerEx();
+    if (vw === 'proc') return html + vMargemProc() + '</div>';
     if (!d.o && !d.real.has.some(Boolean)) return html + '<div class="card empty"><h2>Sem orçamento e sem realizado para ' + a + '</h2><p class="note">' + (visaoCliente() ? 'A TBW ainda não lançou o orçamento nem o realizado deste ano. Escolha outro ano no seletor acima.' : 'Monte o orçamento no Planejamento ou importe o realizado na Integração ERP.') + '</p>' + (visaoCliente() ? '' : '<div class="row"><a class="btn pri" href="#orcamento">Abrir planejamento</a><a class="btn" href="#erp">Importar do ERP</a></div>') + '</div></div>';
     if (vw === 'cmp') {
       var siO = siAte(kind, a, ix[0], 'orc'), siR = siAte(kind, a, ix[0], 'real');
@@ -591,6 +597,219 @@ export function iniciarApp(rootEl, ctx) {
     var ks = Object.keys(agg).sort(function (x, y) { return Math.abs(agg[y]) - Math.abs(agg[x]); });
     if (!ks.length) return '<tr class="det"><td colspan="8">Sem detalhamento por categoria para este período.</td></tr>';
     return ks.map(function (c) { return '<tr class="det"><td>' + esc(c) + '</td><td></td><td></td><td class="n">' + f0(l.s * agg[c]) + '</td><td colspan="4"></td></tr>'; }).join('');
+  }
+
+  /* ================= Margem por procedimento (aba da DRE) ================= */
+  function prodDoc(a, m) { return S.prod[ym(a, m)] || null; }
+  function prodMeses(a) { return range(0, 11).filter(function (m) { return prodDoc(a, m); }); }
+  function prodDocs() { var o = {}; Object.keys(S.prod).forEach(function (k) { if (/^\d{4}-\d{2}$/.test(k)) o[k] = S.prod[k]; }); return o; }
+  function mixCartao(a, ms, rec) {
+    var cart = 0, tem = false;
+    ms.forEach(function (m) { var d = S.cartao[ym(a, m)]; if (d && d.formas) { tem = true; ['credito', 'debito'].forEach(function (f) { if (d.formas[f]) cart += +d.formas[f].bruto || 0; }); } });
+    if (tem && rec > 0) return { v: Math.min(1, cart / rec), fonte: 'vendas da maquininha no período' };
+    var o = orcDoc(a); return { v: o && o.mixCartao != null ? +o.mixCartao : 0.6, fonte: 'premissa do planejamento' };
+  }
+  function dadosMP(a, ms) {
+    var its = PR.somaItens(ms.map(function (m) { return prodDoc(a, m); })), rec = sum(its.map(function (x) { return x.liq; }));
+    var mix = mixCartao(a, ms, rec), mapa = PR.resolve(its.map(function (x) { return x.n; }), S.prod.depara, S.procs || []);
+    var M = PR.margens(its, mapa, S.procs || [], S.insumos || [], cfg(), { mix: mix.v, semHonorario: !S.ui.mp.hon });
+    var sc = simCfg(), F = 0, msR = [], dreS = {};
+    ms.forEach(function (m) {
+      var r = realDoc(a, m); if (!r || !r.dre || r.fonte === 'exemplo') return;
+      msR.push(m); F += PR.fixosMes(r.dre, SIM.LINHAS, function (id) { return SIM.ehFixo(sc, id); }).F;
+      Object.keys(r.dre).forEach(function (k) { dreS[k] = (dreS[k] || 0) + (+r.dre[k] || 0); });
+    });
+    return { M: M, mapa: mapa, its: its, mix: mix, F: F, temF: msR.length === ms.length, msR: msR, D: msR.length ? T.fechaDRE(dreS) : null };
+  }
+  function nomeLimpo(n, max) { var s = String(n).replace(/\*/g, '').replace(/\s+/g, ' ').trim(); return max && s.length > max ? s.slice(0, max - 1) + '…' : s; }
+  function tipMP(r) {
+    return nomeLimpo(r.n) + (PR.chave(r.n) !== PR.chave(r.proc) ? '\nNa precificação: ' + nomeLimpo(r.proc, 60) : '') + '\n' + f0(r.q) + (r.q === 1 ? ' atendimento' : ' atendimentos') + ' · ticket médio ' + R2(r.ticket) +
+      '\nReceita            ' + R0(r.rec) + '\nImpostos e taxas  −' + R0(r.imp) + (r.hon ? '\nHonorário médico  −' + R0(r.hon) : '') + '\nInsumos           −' + R0(r.cmv + r.dir) +
+      '\nMargem             ' + R0(r.mc) + ' (' + pct(r.mcp) + ')';
+  }
+  function barrasH(items, aria, o) {
+    if (!items.length) return '<p class="note">Sem procedimentos no período.</p>';
+    o = o || {};
+    var W = o.W || 760, rh = 26, L = o.L || 300, Rm = o.Rm || 150, H = items.length * rh + 6, iw = W - L - Rm;
+    var vs = items.map(function (r) { return r.v; }), lo = Math.min(0, Math.min.apply(null, vs)), hi = Math.max(1, Math.max.apply(null, vs));
+    var x = function (v) { return L + (v - lo) / (hi - lo) * iw; }, x0 = x(0);
+    var s = items.map(function (r, i) {
+      var yy = i * rh + 3, xv = x(r.v), xa = Math.min(x0, xv), w = Math.max(1.5, Math.abs(xv - x0));
+      return '<text x="' + (L - 12) + '" y="' + (yy + 15) + '" text-anchor="end">' + (r.rank ? '<tspan class="rk">' + r.rank + '</tspan>   ' : '') + esc(r.lbl) + '</text>' +
+        '<rect class="b-real' + (r.v < 0 ? ' neg' : '') + '" x="' + xa + '" y="' + (yy + 5) + '" width="' + w + '" height="14" rx="3"/>' +
+        '<text class="lbl-strong" x="' + (W - Rm + 12) + '" y="' + (yy + 15) + '">' + R0(r.v) + '</text><text x="' + (W - 4) + '" y="' + (yy + 15) + '" text-anchor="end">' + (r.dir || '') + '</text>' +
+        '<rect class="hit" x="0" y="' + yy + '" width="' + W + '" height="' + rh + '" data-tip="' + esc(r.tip) + '"/>';
+    }).join('');
+    return '<svg class="chart" viewBox="0 0 ' + W + ' ' + H + '" width="100%" role="img" aria-label="' + esc(aria) + '">' + (lo < 0 ? '<line class="zero" x1="' + x0 + '" x2="' + x0 + '" y1="0" y2="' + H + '"/>' : '') + s + '</svg>';
+  }
+  function mpCascata(t, F, temF, hon) {
+    var st = [['Receita', t.rec, 'tot'], ['Impostos e taxas', -t.imp], hon ? ['Honorário médico', -t.hon] : null, ['Insumos (CMV)', -t.cmv], t.dir > 0.5 ? ['Estrutura e exames', -t.dir] : null, ['Margem de contribuição', t.mc, 'tot']].filter(Boolean);
+    if (temF) st.push(['Custos fixos', -F], ['Resultado', t.mc - F, 'res']);
+    var run = 0, bars = st.map(function (s) { var a, b; if (s[2]) { a = 0; b = s[1]; } else { a = run; b = run + s[1]; } run = b; return { n: s[0], v: s[1], a: a, b: b, k: s[2] }; });
+    var W = 640, H = 260, T0 = 20, B = 44, n = bars.length, bw = W / n, ih = H - T0 - B;
+    var hi = Math.max.apply(null, bars.map(function (b) { return Math.max(b.a, b.b); }).concat([1])), lo = Math.min(0, Math.min.apply(null, bars.map(function (b) { return Math.min(b.a, b.b); })));
+    var y = function (v) { return T0 + (hi - v) / (hi - lo) * ih; };
+    var s = bars.map(function (b, i) {
+      var x = i * bw + bw * 0.18, w = bw * 0.64, y1 = y(Math.max(b.a, b.b)), h = Math.max(1.5, Math.abs(y(b.a) - y(b.b)));
+      var cls = b.k === 'tot' ? 'w-tot' : b.k === 'res' ? (b.v < 0 ? 'w-res neg' : 'w-res') : 'w-dec';
+      var ln = i < n - 1 ? '<line class="w-ln" x1="' + (x + w) + '" x2="' + ((i + 1) * bw + bw * 0.18) + '" y1="' + y(b.b) + '" y2="' + y(b.b) + '"/>' : '';
+      var ws = b.n.split(' '), l1 = [], l2 = [];
+      ws.forEach(function (p) { (l1.join(' ').length + p.length < 12 && !l2.length ? l1 : l2).push(p); });
+      return '<rect class="' + cls + '" x="' + x + '" y="' + y1 + '" width="' + w + '" height="' + h + '" rx="3"/>' + ln +
+        '<text class="lbl-strong" x="' + (x + w / 2) + '" y="' + (y1 - 6) + '" text-anchor="middle">' + compact(b.v) + '</text>' +
+        '<text x="' + (x + w / 2) + '" y="' + (H - B + 18) + '" text-anchor="middle">' + esc(l1.join(' ')) + '</text>' + (l2.length ? '<text x="' + (x + w / 2) + '" y="' + (H - B + 32) + '" text-anchor="middle">' + esc(l2.join(' ')) + '</text>' : '') +
+        '<rect class="hit" x="' + (i * bw) + '" y="0" width="' + bw + '" height="' + H + '" data-tip="' + esc(b.n + '\n' + R0(b.v) + (t.rec ? ' · ' + pct(b.v / t.rec) + ' da receita' : '')) + '"/>';
+    }).join('');
+    return '<svg class="chart" viewBox="0 0 ' + W + ' ' + H + '" width="100%" role="img" aria-label="Da receita dos procedimentos ao resultado">' + (lo < 0 ? '<line class="zero" x1="0" x2="' + W + '" y1="' + y(0) + '" y2="' + y(0) + '"/>' : '') + s + '</svg>';
+  }
+  function mpMensal(a) {
+    var ms = prodMeses(a); if (ms.length < 2) return '';
+    var sc = simCfg(), pts = range(0, 11).map(function (m) {
+      if (!prodDoc(a, m)) return null;
+      var X = dadosMP(a, [m]), r = realDoc(a, m), F = r && r.dre && r.fonte !== 'exemplo' ? PR.fixosMes(r.dre, SIM.LINHAS, function (id) { return SIM.ehFixo(sc, id); }).F : null;
+      return { m: m, mc: X.M.tot.mc, rec: X.M.tot.rec, F: F };
+    });
+    var W = 1100, H = 230, L = 52, Rm = 8, T0 = 12, B = 24, iw = W - L - Rm, ih = H - T0 - B, cw = iw / 12;
+    var hi = niceMax(Math.max.apply(null, pts.filter(Boolean).map(function (p) { return Math.max(p.mc, p.F || 0); }).concat([1])));
+    var lo = Math.min(0, Math.min.apply(null, pts.filter(Boolean).map(function (p) { return p.mc; })));
+    var y = function (v) { return T0 + (hi - v) / (hi - lo) * ih; };
+    var grid = [0, 0.5, 1].map(function (f) { var v = lo + (hi - lo) * f; return '<line x1="' + L + '" x2="' + (W - Rm) + '" y1="' + y(v) + '" y2="' + y(v) + '"/><text x="' + (L - 6) + '" y="' + (y(v) + 4) + '" text-anchor="end">' + compact(v).replace('R$ ', '') + '</text>'; }).join('');
+    var s = pts.map(function (p, m) {
+      var cx = L + m * cw, lbl = '<text x="' + (cx + cw / 2) + '" y="' + (H - 6) + '" text-anchor="middle">' + mesNome(m) + '</text>';
+      if (!p) return lbl;
+      var y1 = y(Math.max(0, p.mc)), h = Math.max(1.5, Math.abs(y(p.mc) - y(0)));
+      return lbl + '<rect class="b-real" x="' + (cx + cw * 0.2) + '" y="' + y1 + '" width="' + (cw * 0.6) + '" height="' + h + '" rx="3"/>' +
+        (p.F != null ? '<line class="mk-orc" x1="' + (cx + cw * 0.1) + '" x2="' + (cx + cw * 0.9) + '" y1="' + y(p.F) + '" y2="' + y(p.F) + '"/>' : '') +
+        '<rect class="hit" x="' + cx + '" y="0" width="' + cw + '" height="' + H + '" data-tip="' + esc(MESES_LONGOS[m] + '\nReceita dos procedimentos ' + R0(p.rec) + '\nMargem de contribuição  ' + R0(p.mc) + (p.F != null ? '\nCustos fixos           ' + R0(p.F) + '\nResultado              ' + R0(p.mc - p.F) : '\nSem realizado do mês')) + '"/>';
+    }).join('');
+    return '<div class="card"><header><div><h2>Margem dos procedimentos × custos fixos, mês a mês</h2><p>Barra: margem de contribuição · traço: custos fixos do realizado. Barra abaixo do traço = mês que não pagou os fixos.</p></div></header>' +
+      '<svg class="chart" viewBox="0 0 ' + W + ' ' + H + '" width="100%" role="img" aria-label="Margem de contribuição e custos fixos por mês"><g class="grid">' + grid + '</g>' + s + '</svg></div>';
+  }
+  function vMargemProc() {
+    var a = ano(), ix = idxs(), ms = ix.filter(function (m) { return prodDoc(a, m); }), U = S.ui.mp, todos = prodMeses(a);
+    var podeImp = S.canWrite && !visaoCliente();
+    if (!ms.length) return '<div class="card empty"><h2>' + (todos.length ? 'Sem procedimentos realizados em ' + esc(perLabel()) : 'Ainda não há procedimentos realizados de ' + a) + '</h2>' +
+      '<p class="note">A margem por procedimento cruza a quantidade realizada em cada mês, do relatório de produção do sistema da clínica, com os custos da precificação.' + (todos.length ? ' Meses com produção em ' + a + ': ' + todos.map(mesNome).join(', ') + '.' : '') + '</p>' +
+      (podeImp ? '<a class="btn pri" href="#erp">Importar procedimentos realizados</a>' : '') + '</div>';
+    if (!S.procs || !S.procs.length) return '<div class="card empty"><h2>Precificação não carregada</h2><p class="note">A margem usa as fichas técnicas da precificação. Importe a planilha de precificação em Premissas.</p></div>';
+    var X = dadosMP(a, ms), M = X.M, t = M.tot, rows = M.rows, hon = U.hon, res = X.temF ? t.mc - X.F : null;
+    var parcial = !X.temF && X.msR.length ? dadosMP(a, X.msR) : null, resP = parcial ? parcial.M.tot.mc - parcial.F : null;
+    var neg = rows.filter(function (r) { return r.mc < 0; }), negV = sum(neg.map(function (r) { return r.mc; })), p80 = PR.pareto(rows, 0.8);
+    var semMes = ms.filter(function (m) { return X.msR.indexOf(m) < 0; });
+    var html = '<div class="row spread mp-opts"><div class="row"><span class="note">Honorário médico</span>' + seg('mphon', [['1', 'Descontar'], ['0', 'Não descontar']], hon ? '1' : '0') + '</div>' +
+      '<span class="note">Custos pela precificação (' + esc(cfg().origem || 'base atual') + ') · cartão em ' + pct(X.mix.v) + ' das vendas (' + X.mix.fonte + ')</span></div>';
+    html += '<div class="kpis k4">' +
+      kpi('Receita dos procedimentos', R0(t.rec + M.semRec), f0(t.q) + ' atendimentos · ' + rows.length + ' procedimentos') +
+      kpi('Margem de contribuição', R0(t.mc), pct(t.rec ? t.mc / t.rec : 0) + ' da receita' + (hon ? ' · após honorário' : ' · sem honorário'), t.mc < 0 ? 'bad' : '') +
+      kpi('Custos fixos do período', X.msR.length ? R0(X.F) : '—', X.temF ? (X.F ? 'a margem cobre ' + pct(t.mc / X.F) + ' dos fixos' : '') : (X.msR.length ? 'só ' + X.msR.map(mesNome).join(', ') + ' · ' : '') + 'falta o realizado de ' + semMes.map(mesNome).join(', ')) +
+      (res != null ? kpi('Resultado gerencial', R0(res), 'margem − custos fixos', res < 0 ? 'bad' : 'good') : resP != null ? kpi('Resultado gerencial', R0(resP), 'meses com realizado (' + X.msR.map(mesNome).join(', ') + ')', resP < 0 ? 'bad' : 'good') : kpi('Resultado gerencial', '—', 'precisa do realizado do mês')) + '</div>';
+    var ins = [];
+    if (rows.length) ins.push('<span class="chip info">' + p80 + ' de ' + rows.length + ' procedimentos fazem 80% da margem</span>');
+    if (rows[0] && t.mc > 0) ins.push('<span class="chip info">' + esc(nomeLimpo(rows[0].n, 40)) + ': ' + pct(rows[0].part) + ' da margem</span>');
+    if (neg.length) ins.push('<span class="chip bad">' + neg.length + (neg.length === 1 ? ' procedimento' : ' procedimentos') + ' com margem negativa: ' + R0(negV) + '</span>');
+    if (t.desc > 0.5) ins.push('<span class="chip warn">Descontos concedidos: ' + R0(t.desc) + ' (' + pct(t.bruto ? t.desc / t.bruto : 0) + ' do valor de tabela)</span>');
+    if (M.sem.length) ins.push('<span class="chip warn">' + R0(M.semRec) + ' de receita sem ficha na precificação (' + M.sem.length + (M.sem.length === 1 ? ' nome)' : ' nomes)') + '</span>');
+    html += '<div class="row">' + ins.join('') + '</div>';
+    // ranking
+    var lista = U.rk === 'piores' ? rows.slice().sort(function (x, y) { return x.mc - y.mc; }) : rows, n = U.top === 'todos' ? lista.length : +U.top;
+    var itR = lista.slice(0, n).map(function (r) { return { rank: r.rank, lbl: nomeLimpo(r.n, 44), v: r.mc, dir: t.mc > 0 ? pct(r.part) : '', tip: tipMP(r) }; });
+    html += '<div class="card"><header><div><h2>Ranking de margem de contribuição por procedimento</h2><p>Quanto cada procedimento deixou para pagar os custos fixos em ' + esc(perLabel()) + ' · valor e participação na margem total</p></div>' +
+      '<div class="row">' + seg('mprk', [['maiores', 'Maiores'], ['piores', 'Menores']], U.rk) + sel('mp-top', [['10', 'Top 10'], ['15', 'Top 15'], ['25', 'Top 25'], ['todos', 'Todos']], U.top, 'data-in="mptop" aria-label="Quantidade"') + '</div></header>' +
+      barrasH(itR, 'Ranking de margem de contribuição por procedimento') + '</div>';
+    // cascata + linhas
+    var Lg = PR.porLinha(rows).map(function (g) { return { lbl: grupoNome(g.g), v: g.mc, dir: t.mc > 0 ? pct(g.mc / t.mc) : '', tip: grupoNome(g.g) + '\n' + g.k + ' procedimentos · ' + f0(g.q) + ' atendimentos\nReceita ' + R0(g.rec) + '\nMargem ' + R0(g.mc) + ' (' + pct(g.rec ? g.mc / g.rec : 0) + ')' }; });
+    html += '<div class="grid g2"><div class="card"><header><div><h2>Da receita ao resultado</h2><p>Receita dos procedimentos menos os custos de cada atendimento' + (X.temF ? ' e os custos fixos do realizado' : '') + '</p></div></header>' + mpCascata(t, X.F, X.temF, hon) +
+      (X.D ? '<p class="note">Na DRE do período a receita foi ' + R0(X.D.rb) + ' e o EBITDA ' + R0(X.D.ebitda) + '. A diferença vem da data (produção × recebimento), dos custos que a DRE registra pela compra e não pelo uso' + (hon ? ' e do honorário médico, que na DRE sai como retirada' : '') + '.</p>' : '') + '</div>' +
+      '<div class="card"><header><div><h2>Margem por linha de serviço</h2><p>Soma da margem dos procedimentos de cada linha</p></div></header>' + barrasH(Lg, 'Margem por linha de serviço', { W: 520, L: 175, Rm: 120 }) + '</div></div>';
+    html += mpMensal(a);
+    // tabela
+    var q = T.semAcento(U.q || ''), lt = rows.filter(function (r) { return !q || T.semAcento(r.n + ' ' + r.proc).indexOf(q) >= 0; });
+    var key = U.sort, dir = U.dir;
+    lt.sort(function (x, y) { var A = key === 'n' ? nomeLimpo(x.n) : key === 'g' ? grupoNome(x.g) : x[key], B2 = key === 'n' ? nomeLimpo(y.n) : key === 'g' ? grupoNome(y.g) : y[key]; return (typeof A === 'string' ? A.localeCompare(B2, 'pt-BR') : A - B2) * dir; });
+    function th(k, nm, cls) { return '<th class="' + (cls || '') + '"><button class="sort" data-act="mpsort" data-k="' + k + '">' + nm + (key === k ? (dir > 0 ? ' ↑' : ' ↓') : '') + '</button></th>'; }
+    var body = lt.map(function (r) {
+      var outro = PR.chave(r.n) !== PR.chave(r.proc);
+      return '<tr><td class="n muted">' + r.rank + '</td><td class="nm"><span class="clip">' + esc(nomeLimpo(r.n)) + '</span>' + (outro ? '<small class="muted mp-sub" title="' + esc(r.proc) + '">precificação: ' + esc(nomeLimpo(r.proc, 60)) + '</small>' : '') + '</td><td class="muted nowrap">' + esc(grupoNome(r.g)) + '</td>' +
+        '<td class="n">' + f0(r.q) + '</td><td class="n">' + f0(r.rec) + '</td><td class="n muted">' + (r.bruto > 0 && r.desc > 0.5 ? pct(r.desc / r.bruto) : '—') + '</td><td class="n">' + f2(r.ticket) + '</td><td class="n muted">' + (r.tabela ? f2(r.tabela) : '—') + '</td>' +
+        '<td class="n neg">' + f0(-(r.imp + r.hon + r.cmv + r.dir)) + '</td><td class="n ' + (r.mc < 0 ? 'neg' : '') + '"><b>' + f0(r.mc) + '</b></td><td class="n">' + f2(r.mcu) + '</td><td class="n ' + (r.mcp < 0 ? 'neg' : '') + '">' + (r.rec ? pct(r.mcp) : '—') + '</td><td class="n">' + (t.mc > 0 ? pct(r.part) : '—') + '</td></tr>';
+    }).join('');
+    html += '<div class="card"><header><div><h2>Todos os procedimentos realizados</h2><p>Receita líquida do sistema da clínica · custos variáveis = impostos e taxas' + (hon ? ', honorário' : '') + ' e insumos da ficha técnica</p></div>' +
+      '<input class="inp" id="mp-q" data-in="mpq" placeholder="Buscar procedimento" value="' + esc(U.q || '') + '" style="width:220px"></header>' +
+      '<div class="tw max" data-keep="mp"><table class="t"><thead><tr>' + th('rank', '#', 'n') + th('n', 'Procedimento') + th('g', 'Linha') + th('q', 'Qtd', 'n') + th('rec', 'Receita', 'n') + '<th class="n">Desc.</th>' + th('ticket', 'Ticket médio', 'n') + '<th class="n">Tabela PIX</th>' +
+      '<th class="n">Custos variáveis</th>' + th('mc', 'Margem', 'n') + th('mcu', 'Margem/atend.', 'n') + th('mcp', 'Margem %', 'n') + th('part', 'Part.', 'n') + '</tr></thead><tbody>' + (body || '<tr><td colspan="13" class="muted">Nenhum procedimento encontrado.</td></tr>') + '</tbody>' +
+      '<tfoot><tr class="tot"><td></td><td>Total</td><td></td><td class="n">' + f0(t.q) + '</td><td class="n">' + f0(t.rec) + '</td><td class="n muted">' + (t.bruto ? pct(t.desc / t.bruto) : '') + '</td><td></td><td></td><td class="n neg">' + f0(-(t.imp + t.hon + t.cmv + t.dir)) + '</td><td class="n"><b>' + f0(t.mc) + '</b></td><td></td><td class="n">' + pct(t.rec ? t.mc / t.rec : 0) + '</td><td class="n">100%</td></tr></tfoot></table></div>' +
+      '<p class="note">Receita do relatório de produção (valor líquido de descontos). Impostos, taxa de cartão e honorário seguem o modelo da precificação; insumos e estrutura vêm da ficha técnica de cada procedimento. Custos fixos: linhas marcadas como fixas no Simulador.</p></div>';
+    // correspondência
+    html += mpDepara(X, podeImp);
+    return html;
+  }
+  function mpDepara(X, podeImp) {
+    var M = X.M, sem = M.sem;
+    var cab = '<div class="card"><header><div><h2>Correspondência com a precificação</h2><p>' + (sem.length ? sem.length + (sem.length === 1 ? ' nome do sistema da clínica está' : ' nomes do sistema da clínica estão') + ' sem procedimento na precificação e ficam fora da margem' : 'Todos os procedimentos realizados no período têm ficha na precificação') + '</p></div>' +
+      (podeImp ? '<button class="btn" data-act="mpdp">' + (S.ui.mp.dp ? 'Fechar' : 'Revisar correspondência') + '</button>' : '') + '</header>';
+    var semHtml = sem.length ? '<div class="tw"><table class="t"><thead><tr><th>Nome no sistema</th><th class="n">Qtd</th><th class="n">Receita</th></tr></thead><tbody>' + sem.map(function (x) { return '<tr><td>' + esc(nomeLimpo(x.n)) + '</td><td class="n">' + f0(x.q) + '</td><td class="n">' + f0(x.liq) + '</td></tr>'; }).join('') + '</tbody></table></div>' : '';
+    if (!podeImp || !S.ui.mp.dp) return cab + semHtml + '</div>';
+    var ops = [['', '— sem correspondência —']].concat((S.procs || []).slice().sort(function (a, b) { return a.n.localeCompare(b.n, 'pt-BR'); }).map(function (p) { return [p.id, nomeLimpo(p.n, 80) + ' · ' + p.o]; }));
+    var COMO_ = { igual: ['mesmo nome', 'good'], auto: ['sugerido', 'info'], manual: ['definido pela TBW', 'info'], sem: ['sem ficha', 'warn'] };
+    var its = X.its.slice().sort(function (a, b) { var ma = X.mapa[a.n], mb = X.mapa[b.n]; return ((ma.id ? 1 : 0) - (mb.id ? 1 : 0)) || (ma.como === 'auto' ? -1 : 0) - (mb.como === 'auto' ? -1 : 0) || b.liq - a.liq; });
+    var rows = its.map(function (x, i) {
+      var mp = X.mapa[x.n], c = COMO_[mp.como] || COMO_.sem;
+      return '<tr><td>' + esc(nomeLimpo(x.n)) + '<br><small class="muted">' + f0(x.q) + ' atend. · ' + R0(x.liq) + '</small></td><td>' + sel('mpdp-' + i, ops, mp.id || '', 'data-in="mpmap" data-n="' + esc(x.n) + '" style="max-width:420px"') + '</td><td><span class="chip ' + c[1] + '">' + c[0] + '</span></td></tr>';
+    }).join('');
+    return cab + '<p class="note">A sugestão automática compara os nomes (mesoterapia conta como eletroporação, que é o nome novo na precificação). O que for escolhido aqui fica salvo e vale para todos os meses.</p>' +
+      '<div class="tw max" data-keep="mpdp"><table class="t"><thead><tr><th>Nome no sistema da clínica</th><th>Procedimento na precificação</th><th></th></tr></thead><tbody>' + rows + '</tbody></table></div></div>';
+  }
+  function salvaMapa(nome, id) {
+    if (!S.canWrite) return;
+    var d = Object.assign({}, S.prod.depara || {}); d.map = Object.assign({}, d.map || {}); d.map[PR.chave(nome)] = id; d.atualizadoEm = iso(); d.por = S.uid || null;
+    S.prod.depara = d; save('producao/depara', function () { return S.prod.depara; }, 300); touch(); render();
+  }
+  function expMP() {
+    var a = ano(), ms = idxs().filter(function (m) { return prodDoc(a, m); }); if (!ms.length) return;
+    var X = dadosMP(a, ms), M = X.M;
+    var aoa = [['#', 'Nome no sistema', 'Procedimento na precificação', 'Linha', 'Qtd', 'Valor de tabela (bruto)', 'Desconto', 'Receita líquida', 'Impostos e taxas', 'Honorário', 'Insumos (CMV)', 'Estrutura e exames', 'Margem', 'Margem por atendimento', 'Margem %', 'Participação na margem']].concat(M.rows.map(function (r) {
+      return [r.rank, nomeLimpo(r.n), r.proc, grupoNome(r.g), r.q, rnd2(r.bruto), rnd2(r.desc), rnd2(r.rec), rnd2(r.imp), rnd2(r.hon), rnd2(r.cmv), rnd2(r.dir), rnd2(r.mc), rnd2(r.mcu), Math.round(r.mcp * 10000) / 10000, Math.round(r.part * 10000) / 10000];
+    }));
+    var sem = [['Nome no sistema', 'Qtd', 'Receita líquida']].concat(M.sem.map(function (x) { return [nomeLimpo(x.n), x.q, rnd2(x.liq)]; }));
+    exportar('Margem_por_procedimento_' + perLabel().replace(/[^\wÀ-ú]+/g, '_') + '.xlsx', [{ name: 'Margem por procedimento', aoa: aoa, cols: [{ wch: 5 }, { wch: 50 }, { wch: 50 }, { wch: 24 }] }, { name: 'Sem correspondência', aoa: sem, cols: [{ wch: 50 }] }]);
+  }
+
+  /* ---------- Importação do relatório de procedimentos realizados ---------- */
+  function abrirProd(file) {
+    if (!file || !S.canWrite) return;
+    toast('Lendo ' + file.name + '…');
+    lerArquivo(file).then(function (sheets) {
+      var hoje = new Date(), mp = hoje.getFullYear() + '-' + String(hoje.getMonth() + 1).padStart(2, '0');
+      S.ui.impP = { nome: file.name, sheets: sheets, sheet: maiorSheet(sheets), sel: {}, mes: mp };
+      prepProd(); prodCalc(); toast(null); render(); mostraPassos();
+    }).catch(function (e) { toast('Não foi possível ler o relatório: ' + (e && e.message || e) + '.'); });
+  }
+  function prepProd() { var P = S.ui.impP; P.aoa = P.sheets[P.sheet].aoa; P.hr = CX.achaCabecalho(P.aoa, PR.cabecalhoProd); P.cols = CX.colunasAuto(P.aoa[P.hr] || [], PR.CAMPOS_PROD); }
+  function prodCalc() { var P = S.ui.impP; P.res = PR.producaoDaPlanilha(P.aoa, P.hr, P.cols, P.cols.data == null ? P.mes : null); Object.keys(P.res.meses).forEach(function (k) { if (P.sel[k] == null) P.sel[k] = true; }); }
+  function prodSteps() {
+    var P = S.ui.impP, R = P.res, ks = Object.keys(R.meses).sort(), nSel = ks.filter(function (k) { return P.sel[k]; }).length;
+    var hdr = P.aoa[P.hr] || [], colOpts = [['', '— não usar —']].concat(hdr.map(function (x, i) { return [i, x == null || x === '' ? 'Coluna ' + (i + 1) : String(x)]; }));
+    var rows = ks.map(function (k) {
+      var M = R.meses[k], nomes = Object.keys(M.itens), mp = PR.resolve(nomes, S.prod.depara, S.procs || []), sem = nomes.filter(function (n) { return !mp[n].id; }).length;
+      return '<tr><td><input type="checkbox" id="pm-' + k + '" data-in="pmes" data-k="' + k + '"' + (P.sel[k] ? ' checked' : '') + '></td><td><label for="pm-' + k + '">' + MESES_LONGOS[+k.slice(5) - 1] + '/' + k.slice(0, 4) + '</label></td><td class="n">' + nomes.length + '</td><td class="n">' + f0(M.q) + '</td><td class="n">' + f0(M.bruto) + '</td><td class="n">' + f0(M.desc) + '</td><td class="n">' + f0(M.liq) + '</td><td class="n">' + (sem ? '<span class="chip warn">' + sem + '</span>' : '0') + '</td><td>' + (S.prod[k] ? '<span class="chip warn">substitui</span>' : '') + '</td></tr>';
+    }).join('');
+    return '<div class="card steps"><div class="spread"><div class="step-h"><span class="no">1</span><h2>Procedimentos realizados · ' + esc(P.nome) + '</h2></div><div class="row">' + (P.sheets.length > 1 ? sel('pimp-sheet', P.sheets.map(function (s, i) { return [i, s.name]; }), P.sheet, 'data-in="psheet" aria-label="Aba"') : '') + '<button class="btn" data-act="pimp-cancel">Cancelar</button></div></div>' +
+      '<div class="step-h"><span class="no">2</span><h3>Colunas do relatório</h3><span class="note">' + R.n + ' linhas reconhecidas' + (R.ign ? ' · ' + R.ign + ' linhas de total ou sem valor ignoradas' : '') + '</span></div><div class="fields">' +
+      PR.CAMPOS_PROD.map(function (c) { return '<label class="f">' + c[1] + sel('pc-' + c[0], colOpts, P.cols[c[0]] == null ? '' : P.cols[c[0]], 'data-in="pcol" data-k="' + c[0] + '"') + '</label>'; }).join('') +
+      (P.cols.data == null ? '<label class="f">Mês do relatório (sem coluna de data)<input class="inp" type="month" id="pimp-mes" data-in="pmesrel" value="' + esc(P.mes) + '"></label>' : '') + '</div>' +
+      '<div class="step-h"><span class="no">3</span><h3>Meses a gravar</h3><span class="note">Cada mês marcado substitui os procedimentos já gravados desse mês</span></div>' +
+      '<div class="tw"><table class="t"><thead><tr><th></th><th>Mês</th><th class="n">Procedimentos</th><th class="n">Atendimentos</th><th class="n">Valor de tabela</th><th class="n">Descontos</th><th class="n">Líquido</th><th class="n">Sem ficha</th><th></th></tr></thead><tbody>' + (rows || '<tr><td colspan="9" class="muted">Nenhum mês reconhecido. Confira as colunas de procedimento, data e valor.</td></tr>') + '</tbody></table></div>' +
+      '<div class="row"><button class="btn pri" data-act="pimp-go"' + (nSel && S.canWrite ? '' : ' disabled') + '>Gravar ' + nSel + ' ' + (nSel === 1 ? 'mês' : 'meses') + '</button><span class="note">Nomes sem ficha podem ser ligados à precificação na DRE, aba Margem por procedimento.</span></div></div>';
+  }
+  function importarProd() {
+    var P = S.ui.impP; if (!P || !S.canWrite) return;
+    var ks = Object.keys(P.res.meses).filter(function (k) { return P.sel[k]; }).sort(); if (!ks.length) return;
+    var E = S.erpcfg || {}, agora = iso(), seq = Promise.resolve();
+    ks.forEach(function (k) {
+      var doc = Object.assign({ ano: +k.slice(0, 4), mes: +k.slice(5) }, P.res.meses[k], { fonte: 'arquivo', sistema: E.erp || 'A definir', arquivo: P.nome, importadoEm: agora, por: S.uid || null });
+      S.prod[k] = doc; seq = seq.then(function () { return write('producao/' + k, doc); });
+    });
+    seq.then(function () { toast('Procedimentos de ' + ks.length + (ks.length === 1 ? ' mês gravados.' : ' meses gravados.')); S.ui.impP = null; touch(); render(); });
   }
 
   /* ================= Visão geral ================= */
@@ -725,13 +944,14 @@ export function iniciarApp(rootEl, ctx) {
   var COMO = {
     erp: 'Exporte do financeiro do ERP o relatório de contas pagas e recebidas (Excel ou CSV) com competência, pagamento, categoria e valor.',
     banco: 'Exporte o extrato da conta em OFX (preferível) ou Excel. Só os dias cobertos pelo arquivo são substituídos.',
-    cartao: 'Exporte o relatório de vendas do mês completo (CSV ou Excel) com valor bruto, taxa, líquido e forma de pagamento.'
+    cartao: 'Exporte o relatório de vendas do mês completo (CSV ou Excel) com valor bruto, taxa, líquido e forma de pagamento.',
+    prod: 'Exporte o relatório de procedimentos realizados (Excel ou CSV) com data, procedimento, quantidade e valor. Pode ter vários meses.'
   };
   function opts(l) { return l.map(function (x) { return [x, x]; }); }
   function fmtDia(d) { return d ? d.slice(8, 10) + '/' + d.slice(5, 7) + '/' + d.slice(0, 4) : ''; }
   function barra(fn) { var a = ano(); return '<div class="mesbar">' + range(0, 11).map(function (m) { var r = fn(ym(a, m)); return '<span class="' + (r ? r[0] : '') + '" title="' + esc(r ? r[1] : 'Sem dados') + '">' + mesNome(m) + '</span>'; }).join('') + '</div>'; }
   function ultImport(col) {
-    var o = col === 'banco' ? S.banco : col === 'cartao' ? S.cartao : S.real, best = null;
+    var o = col === 'banco' ? S.banco : col === 'cartao' ? S.cartao : col === 'producao' ? prodDocs() : S.real, best = null;
     Object.keys(o).forEach(function (k) {
       var d = o[k], cand = col === 'banco' ? Object.keys(d.contas || {}).map(function (c) { return d.contas[c]; }) : [d];
       cand.forEach(function (x) { if (x && x.importadoEm && (col !== 'realizado' || x.fonte === 'erp') && (!best || x.importadoEm > best.importadoEm)) best = x; });
@@ -757,17 +977,19 @@ export function iniciarApp(rootEl, ctx) {
     var barE = barra(function (k) { var d = S.real[k]; return d ? [d.fonte === 'exemplo' ? 'ex' : 'erp', (d.fonte === 'exemplo' ? 'Exemplo' : 'ERP') + ' · ' + (d.arquivo || '') + ' · ' + (d.linhas || 0) + ' lançamentos'] : null; });
     var barB = barra(function (k) { var d = S.banco[k], cs = d && d.contas ? Object.keys(d.contas) : []; return cs.length ? ['erp', cs.map(function (c) { return d.contas[c].nome + ': ' + d.contas[c].n + ' lançamentos'; }).join(' · ')] : null; });
     var barC = barra(function (k) { var d = S.cartao[k]; return d ? ['erp', d.n + ' vendas · ' + R0(d.bruto)] : null; });
+    var barP = barra(function (k) { var d = S.prod[k]; return d && /^\d{4}-\d{2}$/.test(k) ? ['erp', Object.keys(d.itens || {}).length + ' procedimentos · ' + f0(d.q) + ' atendimentos · ' + R0(d.liq)] : null; });
     var cts = contasBanco(), ctsHtml = Object.keys(cts).map(function (c) {
       var x = cts[c];
       return '<div class="spread conta"><span>' + esc(x.nome) + (x.conta ? ' · ' + esc(x.conta) : '') + (x.fonte === 'openfinance' ? ' <span class="chip info">Open Finance</span>' : '') + '</span>' + (x.saldo ? '<b>' + R2(x.saldo.valor) + ' <small class="muted">em ' + fmtDia(x.saldo.data) + '</small></b>' : '') + '</div>';
     }).join('');
     var limpa = temExemplo() && Object.keys(S.real).some(function (k) { return S.real[k].fonte === 'exemplo'; }) ? '<button class="btn sm danger" data-act="erp-limpa"' + dis() + '>Remover realizado de exemplo</button>' : '';
     var html = top('Conexões da clínica', 'ERP, banco e maquininha alimentam o realizado, o fluxo de caixa e a conciliação', anoCtl()) + '<div class="view">' + roBanner() +
-      '<div class="grid g3">' +
+      '<div class="grid g2 fontes">' +
       fonteCard('erp', 'ERP · gestão da clínica', '<label class="f">Sistema' + sel('erp-nome', opts(SIST.erp), E.erp || 'A definir', 'data-in="erpnome"' + dis()) + '</label>', barE, ultImport('realizado'), limpa, 'erp-file', '.xlsx,.xls,.csv,.txt') +
       fonteCard('banco', 'Banco · extrato', '<label class="f">Banco' + sel('banco-nome', opts(SIST.banco), E.banco || 'A definir', 'data-in="bconome"' + dis()) + '</label>', barB, ultImport('banco'), ctsHtml ? '<div class="contas">' + ctsHtml + '</div>' : '', 'banco-file', '.ofx,.xlsx,.xls,.csv,.txt') +
       fonteCard('cartao', 'Maquininha · vendas', '<label class="f">Maquininha' + sel('cartao-nome', opts(SIST.cartao), E.cartao || 'A definir', 'data-in="cartnome"' + dis()) + '</label>', barC, ultImport('cartao'), '', 'cartao-file', '.xlsx,.xls,.csv,.txt') +
-      '</div>' + (S.ui.impB ? bancoSteps() : '') + (S.ui.impC ? cartaoSteps() : '');
+      fonteCard('prod', 'Procedimentos realizados · produção', '<p class="note" style="margin:4px 0 0">Relatório do ' + esc(E.erp && E.erp !== 'A definir' ? E.erp : 'ERP') + ' com o que foi feito em cada mês. Alimenta a margem por procedimento na DRE.</p>', barP, ultImport('producao'), '', 'prod-file', '.xlsx,.xls,.csv,.txt') +
+      '</div>' + (S.ui.impB ? bancoSteps() : '') + (S.ui.impC ? cartaoSteps() : '') + (S.ui.impP ? prodSteps() : '');
     if (!I) {
       html += ofCard() + deparaCard();
       html += '<p class="note">O ERP gera a DRE (competência) e o fluxo de caixa (pagamento). O extrato do banco e o relatório da maquininha não alteram esses números: eles conferem o caixa e as taxas na tela Conciliação.</p>';
@@ -1501,6 +1723,18 @@ export function iniciarApp(rootEl, ctx) {
     'bimp-cancel': function () { S.ui.impB = null; render(); },
     'bimp-go': importarBanco,
     'cimp-cancel': function () { S.ui.impC = null; render(); },
+    'pimp-cancel': function () { S.ui.impP = null; render(); },
+    'pimp-go': function () {
+      var P = S.ui.impP; if (!P) return;
+      var subst = Object.keys(P.res.meses).filter(function (k) { return P.sel[k] && S.prod[k]; });
+      if (subst.length) confirmar('Substituir procedimentos já gravados?', subst.join(', ') + ' já têm procedimentos realizados. Os dados deste arquivo substituem os anteriores nesses meses.', 'Gravar e substituir', importarProd);
+      else importarProd();
+    },
+    'exp-mproc': expMP,
+    mphon: function (b) { S.ui.mp.hon = b.dataset.v === '1'; render(); },
+    mprk: function (b) { S.ui.mp.rk = b.dataset.v; render(); },
+    mpdp: function () { S.ui.mp.dp = !S.ui.mp.dp; render(); },
+    mpsort: function (b) { var k = b.dataset.k, U = S.ui.mp; if (U.sort === k) U.dir = -U.dir; else { U.sort = k; U.dir = /^(n|g|rank)$/.test(k) ? 1 : -1; } render(); },
     'cimp-go': function () {
       var C = S.ui.impC; if (!C) return;
       var subst = Object.keys(C.res.meses).filter(function (k) { return C.sel[k] && S.cartao[k]; });
@@ -1566,6 +1800,14 @@ export function iniciarApp(rootEl, ctx) {
     'erp-file': function (t) { abrirImport(t.files && t.files[0]); t.value = ''; },
     'banco-file': function (t) { abrirBanco(t.files && t.files[0]); t.value = ''; },
     'cartao-file': function (t) { abrirCartao(t.files && t.files[0]); t.value = ''; },
+    'prod-file': function (t) { abrirProd(t.files && t.files[0]); t.value = ''; },
+    psheet: function (t) { var P = S.ui.impP; P.sheet = +t.value; P.sel = {}; prepProd(); prodCalc(); render(); },
+    pcol: function (t) { var P = S.ui.impP; P.cols[t.dataset.k] = t.value === '' ? null : +t.value; P.sel = {}; prodCalc(); render(); },
+    pmes: function (t) { S.ui.impP.sel[t.dataset.k] = t.checked; render(); },
+    pmesrel: function (t) { var P = S.ui.impP; if (/^\d{4}-\d{2}$/.test(t.value)) { P.mes = t.value; P.sel = {}; prodCalc(); render(); } },
+    mptop: function (t) { S.ui.mp.top = t.value; render(); },
+    mpq: function (t) { S.ui.mp.q = t.value; render(); },
+    mpmap: function (t) { salvaMapa(t.dataset.n, t.value); },
     bconome: function (t) { if (!S.canWrite) return; S.erpcfg = S.erpcfg || {}; S.erpcfg.banco = t.value; saveErpCfg(); },
     cartnome: function (t) { if (!S.canWrite) return; S.erpcfg = S.erpcfg || {}; S.erpcfg.cartao = t.value; saveErpCfg(); },
     bsheet: function (t) { var B = S.ui.impB; B.sheet = +t.value; B.sel = {}; prepBanco(); bancoCalc(); render(); },
@@ -1625,13 +1867,13 @@ export function iniciarApp(rootEl, ctx) {
   });
   document.addEventListener('change', function (e) {
     var t = e.target; if (!t.dataset || !t.dataset.in) return;
-    if (t.dataset.in === 'pq' || t.dataset.in === 'iq' || t.dataset.in === 'cq') return;
+    if (t.dataset.in === 'pq' || t.dataset.in === 'iq' || t.dataset.in === 'cq' || t.dataset.in === 'mpq') return;
     var f = IN[t.dataset.in]; if (f) f(t, e);
     if (S.ui.pend) later(true);
   });
   document.addEventListener('input', function (e) {
     var t = e.target; if (!t.dataset) return;
-    if (t.dataset.in === 'pq' || t.dataset.in === 'iq' || t.dataset.in === 'cq') IN[t.dataset.in](t);
+    if (t.dataset.in === 'pq' || t.dataset.in === 'iq' || t.dataset.in === 'cq' || t.dataset.in === 'mpq') IN[t.dataset.in](t);
   });
   document.addEventListener('keydown', function (e) {
     if (e.key === 'Enter' && e.target.classList && e.target.classList.contains('inp') && e.target.tagName === 'INPUT') { e.target.blur(); }
@@ -1645,7 +1887,7 @@ export function iniciarApp(rootEl, ctx) {
     var d = e.target.closest && e.target.closest('[data-drop]'); if (!d) return;
     e.preventDefault(); d.classList.remove('on'); if (!S.canWrite) return;
     var f = e.dataTransfer.files[0], tp = d.dataset.drop;
-    if (tp === 'banco') abrirBanco(f); else if (tp === 'cartao') abrirCartao(f); else abrirImport(f);
+    if (tp === 'banco') abrirBanco(f); else if (tp === 'cartao') abrirCartao(f); else if (tp === 'prod') abrirProd(f); else abrirImport(f);
   });
 
   boot();

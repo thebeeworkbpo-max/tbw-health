@@ -1,0 +1,159 @@
+/* Procedimentos realizados (produção do ERP) e margem de contribuição por procedimento.
+   Documentos: producao/AAAA-MM = { ano, mes, itens: { [nome no sistema]: { q, bruto, desc, liq, cat } }, fonte, arquivo, importadoEm }
+               producao/depara  = { map: { [chave do nome]: id do procedimento | '' } } */
+import T from './engine.js';
+
+const r2 = (v) => Math.round(v * 100) / 100;
+const sa = (s) => T.semAcento(String(s == null ? '' : s)).replace(/\s+/g, ' ').trim();
+
+/* ---------- Nomes ---------- */
+// Sinônimos usados só na sugestão automática (a clínica renomeou mesoterapia para eletroporação na precificação v10)
+export const SINONIMOS = [[/\bmesoterapia\b/g, 'eletroporacao']];
+export function chave(n) { return sa(String(n == null ? '' : n).replace(/([a-zà-ÿ])([A-Z])/g, '$1 $2')).replace(/[*]/g, ' ').replace(/^novo\s+/, '').replace(/\s+/g, ' ').trim(); }
+function tokens(n) {
+  let s = chave(n);
+  SINONIMOS.forEach(([re, v]) => { s = s.replace(re, v); });
+  return s.match(/\d+(?:[.,]\d+)?|[a-z]+/g) || [];
+}
+const STOP = { de: 1, da: 1, do: 1, e: 1, com: 1, para: 1, a: 1, o: 1, dr: 1 };
+function score(ta, tb) {
+  const A = ta.filter((x) => !STOP[x]), B = tb.filter((x) => !STOP[x]);
+  if (!A.length || !B.length) return 0;
+  const sb = {}; B.forEach((x) => { sb[x] = (sb[x] || 0) + 1; });
+  let inter = 0; A.forEach((x) => { if (sb[x]) { inter++; sb[x]--; } });
+  let s = 2 * inter / (A.length + B.length);
+  const na = A.find((x) => /^\d/.test(x)), nb = B.find((x) => /^\d/.test(x));
+  if (na && nb && na.replace(',', '.') !== nb.replace(',', '.')) s *= 0.5; // dose diferente
+  if (A[0] !== B[0]) s *= 0.85; // nome principal diferente
+  return s;
+}
+/* Procedimento da precificação que corresponde a um nome do sistema da clínica. */
+export function sugere(nome, procs) {
+  const k = chave(nome), ta = tokens(nome);
+  let best = null, bs = 0;
+  for (const p of procs || []) {
+    if (chave(p.n) === k) return { id: p.id, s: 1 };
+    const s = score(ta, tokens(p.n));
+    if (s > bs) { bs = s; best = p; }
+  }
+  return bs >= 0.6 ? { id: best.id, s: r2(bs) } : { id: '', s: r2(bs) };
+}
+/* Mapa nome do sistema -> id, juntando o de-para gravado e as sugestões automáticas. */
+export function resolve(nomes, depara, procs) {
+  const map = (depara && depara.map) || {}, ids = {}, out = {};
+  (procs || []).forEach((p) => { ids[p.id] = 1; });
+  nomes.forEach((n) => {
+    const k = chave(n);
+    if (Object.prototype.hasOwnProperty.call(map, k) && (map[k] === '' || ids[map[k]])) out[n] = { id: map[k], como: map[k] ? 'manual' : 'sem' };
+    else { const s = sugere(n, procs); out[n] = { id: s.id, como: s.id ? (s.s === 1 ? 'igual' : 'auto') : 'sem', s: s.s }; }
+  });
+  return out;
+}
+
+/* ---------- Relatório de produção (planilha) ---------- */
+export const CAMPOS_PROD = [
+  ['data', 'Data do atendimento', /^data|^dt\b|^dia$|atendimento$/],
+  ['proc', 'Procedimento', /procedimento|servico|^item$|^descri|^produto/],
+  ['qtd', 'Quantidade', /^qtd|^quant|^qt\b|^qde/],
+  ['bruto', 'Valor total (bruto)', /valor total|^total$|^bruto|valor bruto|^valor$|valor unit/],
+  ['desc', 'Desconto', /desconto|^desc\b/],
+  ['liq', 'Valor líquido', /liquido|valor pago|recebido/],
+  ['cat', 'Categoria', /categoria|grupo|especialidade|tipo/]
+];
+export const cabecalhoProd = (t) => t.some((x) => /procedimento|servico|^item$/.test(x)) && t.some((x) => /qtd|quant|valor|liquido|total/.test(x));
+function ymDe(v) {
+  if (v instanceof Date && !isNaN(v)) return v.getFullYear() + '-' + String(v.getMonth() + 1).padStart(2, '0');
+  const s = String(v == null ? '' : v).trim(); let m;
+  if ((m = s.match(/^(\d{4})-(\d{2})/))) return m[1] + '-' + m[2];
+  if ((m = s.match(/^(\d{1,2})[/.-](\d{1,2})[/.-](\d{2,4})/))) { const y = m[3].length === 2 ? '20' + m[3] : m[3]; return y + '-' + String(+m[2]).padStart(2, '0'); }
+  if (typeof v === 'number' && v > 20000 && v < 80000) { const d = new Date(Math.round((v - 25569) * 864e5)); return d.getUTCFullYear() + '-' + String(d.getUTCMonth() + 1).padStart(2, '0'); }
+  return null;
+}
+/* Agrupa o relatório por mês e procedimento. Sem coluna de data, tudo vai para mesPadrao ('AAAA-MM'). */
+export function producaoDaPlanilha(aoa, hr, cols, mesPadrao) {
+  const meses = {}; let n = 0, ign = 0;
+  for (let r = hr + 1; r < aoa.length; r++) {
+    const row = aoa[r]; if (!row || !row.some((x) => x != null && x !== '')) continue;
+    const nome = cols.proc != null ? String(row[cols.proc] == null ? '' : row[cols.proc]).replace(/ /g, ' ').trim() : '';
+    if (!nome || /^total\b|^subtotal|^soma\b/i.test(sa(nome))) { ign++; continue; }
+    const k = cols.data != null ? ymDe(row[cols.data]) : mesPadrao;
+    if (!k) { ign++; continue; }
+    const num = (c) => (cols[c] != null ? T.parseValor(row[cols[c]]) : NaN);
+    let q = num('qtd'); if (!isFinite(q) || q === 0) q = cols.qtd != null ? NaN : 1;
+    let bruto = num('bruto'), desc = num('desc'), liq = num('liq');
+    if (!isFinite(desc)) desc = 0;
+    if (!isFinite(liq) && isFinite(bruto)) liq = bruto - Math.abs(desc);
+    if (!isFinite(bruto) && isFinite(liq)) bruto = liq + Math.abs(desc);
+    if (!isFinite(q) || !isFinite(liq)) { ign++; continue; }
+    const M = meses[k] || (meses[k] = { itens: {}, n: 0, q: 0, bruto: 0, desc: 0, liq: 0 });
+    const it = M.itens[nome] || (M.itens[nome] = { q: 0, bruto: 0, desc: 0, liq: 0, cat: '' });
+    it.q += q; it.bruto += bruto; it.desc += Math.abs(desc); it.liq += liq;
+    if (cols.cat != null && row[cols.cat] != null && !it.cat) it.cat = String(row[cols.cat]).trim();
+    M.n++; M.q += q; M.bruto += bruto; M.desc += Math.abs(desc); M.liq += liq; n++;
+  }
+  Object.keys(meses).forEach((k) => {
+    const M = meses[k];
+    ['bruto', 'desc', 'liq'].forEach((f) => { M[f] = r2(M[f]); Object.values(M.itens).forEach((it) => { it[f] = r2(it[f]); }); });
+  });
+  return { meses, n, ign };
+}
+
+/* ---------- Margem de contribuição ---------- */
+/* Soma os itens de vários meses por nome. */
+export function somaItens(docs) {
+  const out = {};
+  (docs || []).forEach((d) => {
+    Object.keys((d && d.itens) || {}).forEach((n) => {
+      const it = d.itens[n], o = out[n] || (out[n] = { n, q: 0, bruto: 0, desc: 0, liq: 0, cat: it.cat || '' });
+      o.q += +it.q || 0; o.bruto += +it.bruto || 0; o.desc += +it.desc || 0; o.liq += +it.liq || 0;
+    });
+  });
+  return Object.values(out);
+}
+/* Percentuais sobre a receita e custo direto por unidade de um procedimento, com a fatia de cartão mix (0–1). */
+export function taxasProc(p, cfg, im, mix) {
+  const u = T.unit(p, cfg, im), m = Math.min(1, Math.max(0, +mix || 0));
+  let rImp, rHon;
+  if (u.E > 0 && u.I > 0) {
+    rImp = (1 - m) * (u.pix.imp + u.pix.tx) / u.E + m * (u.car.imp + u.car.tx) / u.I;
+    rHon = (1 - m) * u.pix.hon / u.E + m * u.car.hon / u.I;
+  } else { rImp = (+cfg.t || 0) + m * (+cfg.c || 0); rHon = +p.h || 0; }
+  return { rImp, rHon, cmv: u.cmv, dir: u.csvIns + u.P, u };
+}
+/* Linhas do ranking: receita realizada menos impostos e taxas, honorário (opcional) e custos diretos da ficha técnica. */
+export function margens(itens, mapa, procs, insumos, cfg, opts) {
+  const o = opts || {}, pm = T.procMapOf(procs), im = T.insMapOf(insumos), rows = [], sem = [];
+  itens.forEach((it) => {
+    const id = mapa[it.n] && mapa[it.n].id, p = id ? pm[id] : null;
+    if (!p) { sem.push(it); return; }
+    const tx = taxasProc(p, cfg, im, o.mix), rec = it.liq;
+    const imp = rec * tx.rImp, hon = o.semHonorario ? 0 : rec * tx.rHon, cmv = it.q * tx.cmv, dir = it.q * tx.dir;
+    const mc = rec - imp - hon - cmv - dir;
+    rows.push({ n: it.n, id: p.id, proc: p.n, g: p.g, q: it.q, bruto: it.bruto, desc: it.desc, rec, imp, hon, cmv, dir, mc,
+      mcu: it.q ? mc / it.q : 0, mcp: rec ? mc / rec : 0, ticket: it.q ? rec / it.q : 0, tabela: tx.u.E });
+  });
+  rows.sort((a, b) => b.mc - a.mc);
+  const tot = { rec: 0, imp: 0, hon: 0, cmv: 0, dir: 0, mc: 0, q: 0, bruto: 0, desc: 0 };
+  rows.forEach((r) => { Object.keys(tot).forEach((k) => { tot[k] += r[k]; }); });
+  let ac = 0, pos = rows.reduce((s, r) => s + Math.max(0, r.mc), 0);
+  rows.forEach((r, i) => { r.rank = i + 1; r.part = tot.mc ? r.mc / tot.mc : 0; ac += Math.max(0, r.mc); r.acum = pos ? ac / pos : 0; });
+  const semRec = sem.reduce((s, x) => s + x.liq, 0);
+  return { rows, sem: sem.sort((a, b) => b.liq - a.liq), semRec, tot };
+}
+/* Quantos procedimentos fazem a fração f da margem positiva. */
+export function pareto(rows, f) { const i = rows.findIndex((r) => r.acum >= f - 1e-9); return i < 0 ? rows.length : i + 1; }
+/* Margem por linha de serviço. */
+export function porLinha(rows) {
+  const g = {};
+  rows.forEach((r) => { const x = g[r.g] || (g[r.g] = { g: r.g, rec: 0, mc: 0, q: 0, k: 0 }); x.rec += r.rec; x.mc += r.mc; x.q += r.q; x.k++; });
+  return Object.values(g).sort((a, b) => b.mc - a.mc);
+}
+/* Custos fixos de um mês do realizado, pelas linhas que o simulador trata como fixas. */
+export function fixosMes(dre, ids, ehFixo) {
+  let F = 0; const linhas = {};
+  (ids || []).forEach((id) => {
+    if (!ehFixo(id)) return;
+    const v = +((dre || {})[id]) || 0; if (v) { linhas[id] = v; F += v; }
+  });
+  return { F, linhas };
+}

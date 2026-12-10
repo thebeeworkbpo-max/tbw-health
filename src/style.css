@@ -331,3 +331,16 @@ small.pos { color: var(--good); } small.neg { color: var(--bad, #B42318); }
 table.t td.n { white-space: nowrap; }
 .f small.muted { font-size: 11px; line-height: 1.3; }
 .fields .f { align-content: start; }
+
+/* Margem por procedimento */
+.grid.g2.fontes { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+@media (max-width: 1100px) { .grid.g2.fontes { grid-template-columns: 1fr; } }
+.mp-opts { gap: 12px; flex-wrap: wrap; }
+svg.chart .rk { fill: var(--muted); font-variant-numeric: tabular-nums; }
+svg.chart .w-tot { fill: var(--real); }
+svg.chart .w-dec { fill: color-mix(in srgb, var(--muted) 45%, var(--panel)); }
+svg.chart .w-res { fill: var(--good); }
+svg.chart .w-res.neg { fill: var(--bad); }
+svg.chart .w-ln { stroke: var(--muted); stroke-width: 1; stroke-dasharray: 3 3; }
+table.t tfoot tr.tot td { font-weight: 700; border-top: 1px solid var(--line); }
+.mp-sub { display: block; max-width: 360px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; font-size: 11.5px; }
