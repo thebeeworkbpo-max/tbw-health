@@ -86,6 +86,12 @@ ok('consumo implantes', perto(C.dre.cmv_imp, 120), C);
 ok('tempo de cadeira não é CMV', !C.det.cmv_med['Tempo de cadeira'] && perto(C.dre.cmv_med + C.dre.cmv_mat + C.dre.cmv_imp, 430), C);
 ok('detalhe por procedimento', perto(C.det.cmv_imp.Implante, 120) && perto(C.det.cmv_med['Tirzepatida 2,5 mg'], 300), C.det);
 ok('sem ficha contado à parte', C.semFicha === 1 && C.semRec === 90, C);
+ok('cobertura = valor ligado à precificação', perto(C.cob, 3360 / 3450) && PR.usaConsumo(C), C);
+const Cbaixa = PR.consumoMes({ itens: { 'Tirzepatida 2,5 mg': { q: 1, liq: 336 }, 'Sem ficha X': { q: 5, liq: 900 } } }, null, procs2, ins2);
+ok('pouca cobertura: mês fica pela compra', !PR.usaConsumo(Cbaixa) && Cbaixa.cob < PR.COB_MIN, Cbaixa);
+ok('precificação com ficha de CMV', PR.temFichaCMV(procs2, ins2));
+ok('ficha só com tempo de cadeira não conta', !PR.temFichaCMV([{ id: 'p1', r: [['i4', 1]] }], ins2));
+ok('precificação sem ficha não troca o CMV', !PR.temFichaCMV(procs2.map((p) => Object.assign({}, p, { r: [] })), ins2));
 
 // ---------- margem amarrada à DRE ----------
 const prodA = { itens: { 'Tirzepatida 2,5 mg': { q: 10, liq: 3000 }, '*Implante*': { q: 2, liq: 0 }, 'Sem ficha X': { q: 1, liq: 1000 } } };
@@ -103,6 +109,26 @@ const MD2 = PR.margensDRE([{ k: '2026-01', prod: prodA, dre: Object.assign({}, d
 ok('CMV da DRE acima do consumo vai para sem procedimento', perto(MD2.nao.cmv, 1000) && perto(MD2.rows.reduce((s, r) => s + r.mc, 0) + MD2.nao.mc, MD2.D.mc), MD2.nao);
 const MD3 = PR.margensDRE([{ k: '2026-01', prod: prodA, dre: Object.assign({}, dreA, { csv_hon: 600 }) }], procs2, ins2, null);
 ok('honorário da DRE pelo % de honorário da precificação', perto(MD3.rows.find((r) => r.n === 'Tirzepatida 2,5 mg').csv, 400 * 0.75 + 600) && perto(MD3.rows.reduce((s, r) => s + r.mc, 0) + MD3.nao.mc, MD3.D.mc), MD3.rows);
+
+// ---------- procedimentos a partir das receitas do ERP ----------
+const procs3 = [{ id: 'p1', o: 1, n: 'TOXINA BOTULÍNICA 1/3 SUPERIOR', g: 'est', pr: 1500, h: 0.3, r: [] }, { id: 'p2', o: 2, n: 'PROTOCOLO CAPILAR MANUTENÇÃO', g: 'est', pr: 500, h: 0.3, r: [] }];
+const dest3 = { 'TOXINA BOTULÍNICA 1/3 SUPERIOR': 'rb_est', 'PROTOCOLO CAPILAR MANUTENÇÃO': 'rb_est', 'ALUGUEL': 'do_ocu', 'BUMBUM GLAM': 'rb_est' };
+const rows3 = [
+  { comp: '2024-07', cat: 'TOXINA BOTULÍNICA 1/3 SUPERIOR', v: 750, cli: 'PROCEDIMENTOS ESTÉTICOS', desc: 'MARIA SILVA - PIX' },
+  { comp: '2024-07', cat: 'TOXINA BOTULÍNICA 1/3 SUPERIOR', v: 750, cli: 'PROCEDIMENTOS ESTÉTICOS', desc: 'MARIA SILVA - CARTÃO' },
+  { comp: '2024-07', cat: 'TOXINA BOTULÍNICA 1/3 SUPERIOR', v: 1500, cli: 'PROCEDIMENTOS ESTÉTICOS', desc: 'ANA - PIX' },
+  { comp: '2024-07', cat: 'PROTOCOLO CAPILAR MANUTENÇÃO', v: 500, cli: 'PROTOCOLO CAPILAR', desc: 'JOÃO - PIX' },
+  { comp: '2024-07', cat: 'PROTOCOLO CAPILAR MANUTENÇÃO', v: 500, cli: 'PROTOCOLO CAPILAR', desc: 'JOÃO - PIX 2' },
+  { comp: '2024-07', cat: 'BUMBUM GLAM', v: 300, cli: '', desc: 'CARLA - PIX' },
+  { comp: '2024-07', cat: 'ALUGUEL', v: -3000, cli: '', desc: '' }
+];
+const P3 = PR.producaoDasReceitas(rows3, dest3, procs3, null);
+ok('receitas com nome de procedimento viram produção', P3.ok && perto(P3.casou, 4000 / 4300, 0.001), P3);
+ok('pagamento dividido conta um atendimento', P3.meses['2024-07'].itens['TOXINA BOTULÍNICA 1/3 SUPERIOR'].q === 2, P3.meses['2024-07']);
+ok('sessões repetidas contam pelo valor', P3.meses['2024-07'].itens['PROTOCOLO CAPILAR MANUTENÇÃO'].q === 2);
+ok('sem ficha conta um por cliente', P3.meses['2024-07'].itens['BUMBUM GLAM'].q === 1 && !P3.meses['2024-07'].itens.ALUGUEL);
+const P4 = PR.producaoDasReceitas([{ comp: '2026-01', cat: 'Receita de procedimentos', v: 50000, cli: 'Paciente', desc: '' }], { 'Receita de procedimentos': 'rb_sor' }, procs3, null);
+ok('receita genérica não vira produção', !P4.ok, P4);
 
 if (falhas) { console.error(falhas + ' teste(s) falharam'); process.exit(1); }
 console.log('produção: todos os testes passaram');

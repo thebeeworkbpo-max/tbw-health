@@ -30,13 +30,14 @@ function score(ta, tb) {
 /* Procedimento da precificação que corresponde a um nome do sistema da clínica. */
 export function sugere(nome, procs) {
   const k = chave(nome), ta = tokens(nome);
-  let best = null, bs = 0;
+  let best = null, bs = 0, empate = false;
   for (const p of procs || []) {
     if (chave(p.n) === k) return { id: p.id, s: 1 };
     const s = score(ta, tokens(p.n));
-    if (s > bs) { bs = s; best = p; }
+    if (s > bs + 1e-9) { bs = s; best = p; empate = false; } else if (Math.abs(s - bs) <= 1e-9 && s > 0) empate = true;
   }
-  return bs >= 0.6 ? { id: best.id, s: r2(bs) } : { id: '', s: r2(bs) };
+  // nome genérico que serve igualmente para vários procedimentos (ex.: "ULTRAFORMER MPT") fica para a TBW escolher
+  return bs >= 0.6 && !empate ? { id: best.id, s: r2(bs) } : { id: '', s: r2(bs), empate };
 }
 /* Mapa nome do sistema -> id, juntando o de-para gravado e as sugestões automáticas. */
 export function resolve(nomes, depara, procs) {
@@ -166,9 +167,10 @@ export function consumoMes(doc, depara, procs, insumos) {
   const its = somaItens([doc]), mapa = resolve(its.map((x) => x.n), depara, procs);
   const pm = T.procMapOf(procs), im = T.insMapOf(insumos);
   const dre = { cmv_med: 0, cmv_imp: 0, cmv_mat: 0 }, det = { cmv_med: {}, cmv_imp: {}, cmv_mat: {} };
-  let semFicha = 0, semRec = 0;
+  let semFicha = 0, semRec = 0, tot = 0;
   its.forEach((it) => {
     const id = mapa[it.n] && mapa[it.n].id, p = id ? pm[id] : null;
+    tot += +it.liq || 0;
     if (!p) { semFicha++; semRec += +it.liq || 0; return; }
     const nm = String(it.n).replace(/\*/g, '').replace(/\s+/g, ' ').trim();
     (p.r || []).forEach((r) => {
@@ -180,8 +182,18 @@ export function consumoMes(doc, depara, procs, insumos) {
     });
   });
   LINHAS_CMV.forEach((k) => { dre[k] = r2(dre[k]); Object.keys(det[k]).forEach((n) => { det[k][n] = r2(det[k][n]); }); });
-  return { dre, det, semFicha, semRec: r2(semRec) };
+  // cob: parte do valor do mês que está ligada a um procedimento da precificação
+  return { dre, det, semFicha, semRec: r2(semRec), cob: tot > 0 ? r2(1 - semRec / tot) : 0 };
 }
+
+/* O CMV pelo consumo só substitui o da compra quando dá para confiar nele: a precificação tem ficha técnica com
+   insumos de CMV e pelo menos COB_MIN do valor do mês está ligado a procedimentos dela. Senão o mês fica pela compra. */
+export const COB_MIN = 0.6;
+export function temFichaCMV(procs, insumos) {
+  const im = T.insMapOf(insumos);
+  return (procs || []).some((p) => (p.r || []).some((r) => { const i = im[r[0]], c = i && T.CATS[i.cat]; return c && LINHAS_CMV.indexOf(c.dre) >= 0 && +r[1] > 0 && +i.c > 0; }));
+}
+export function usaConsumo(C) { return !!C && C.cob >= COB_MIN; }
 
 /* ---------- Margem por procedimento amarrada à DRE ----------
    meses: [{ k, prod: documento producao/AAAA-MM ou null, dre: folhas da DRE do mês (CMV pelo consumo) }]
@@ -219,4 +231,34 @@ export function margensDRE(meses, procs, insumos, depara) {
   let ac = 0; const pos = rows.reduce((s, r) => s + Math.max(0, r.mc), 0);
   rows.forEach((r, i) => { r.rank = i + 1; r.part = tot.mc ? r.mc / tot.mc : 0; ac += Math.max(0, r.mc); r.acum = pos ? ac / pos : 0; });
   return { rows, tot, nao, D: T.fechaDRE(Dl), sem: rows.filter((r) => r.sem) };
+}
+
+/* ---------- Procedimentos realizados a partir das receitas do ERP ----------
+   Para clientes em que cada receita traz o nome do procedimento (ex.: planilha de fluxo com uma linha por venda).
+   Vale só se pelo menos metade da receita casar com procedimentos da precificação.
+   Atendimentos: por mês, procedimento e cliente, quantidade = valor ÷ preço de tabela (arredondado, mínimo 1);
+   assim pagamento dividido em várias linhas conta uma vez e sessões repetidas no mês contam pelo valor. */
+export function producaoDasReceitas(rows, dest, procs, depara) {
+  const rec = (rows || []).filter((r) => r.comp && r.v > 0 && /^rb_/.test((dest || {})[r.cat] || ''));
+  const total = rec.reduce((s, r) => s + r.v, 0), nomes = [...new Set(rec.map((r) => r.cat))];
+  const mapa = resolve(nomes, depara, procs), pm = T.procMapOf(procs);
+  const casou = total ? rec.filter((r) => mapa[r.cat].id).reduce((s, r) => s + r.v, 0) / total : 0;
+  const ok = rec.length >= 5 && casou >= 0.5;
+  const meses = {};
+  if (!ok) return { ok, casou, meses };
+  const g = {};
+  rec.forEach((r) => {
+    const quem = sa(r.cli) + '|' + (/\s-\s/.test(String(r.desc || '')) ? sa(String(r.desc).split(/\s-\s/)[0]) : sa(r.desc));
+    const k = r.comp + '\u0001' + r.cat + '\u0001' + quem;
+    (g[k] = g[k] || { comp: r.comp, cat: r.cat, v: 0 }).v += r.v;
+  });
+  Object.values(g).forEach((x) => {
+    const p = mapa[x.cat].id ? pm[mapa[x.cat].id] : null, pr = p && +p.pr > 0 ? +p.pr : 0;
+    const q = pr ? Math.max(1, Math.round(x.v / pr)) : 1;
+    const M = meses[x.comp] || (meses[x.comp] = { itens: {}, n: 0, q: 0, bruto: 0, desc: 0, liq: 0 });
+    const it = M.itens[x.cat] || (M.itens[x.cat] = { q: 0, bruto: 0, desc: 0, liq: 0, cat: '' });
+    it.q += q; it.bruto += x.v; it.liq += x.v; M.n++; M.q += q; M.bruto += x.v; M.liq += x.v;
+  });
+  Object.values(meses).forEach((M) => { M.bruto = r2(M.bruto); M.liq = r2(M.liq); Object.values(M.itens).forEach((it) => { it.bruto = r2(it.bruto); it.liq = r2(it.liq); }); });
+  return { ok, casou, meses };
 }

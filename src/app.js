@@ -65,11 +65,13 @@ export function iniciarApp(rootEl, ctx) {
      A compra de insumos continua no fluxo de caixa (fornecedores); sem produção do mês, fica a compra. */
   function realAdjMap() {
     if (memo.raV === S.ver) return memo.ra;
-    var out = {}, procs = S.procs || [], ins = S.insumos || [];
+    var out = {}, procs = S.procs || [], ins = S.insumos || [], ficha = PR.temFichaCMV(procs, ins);
     Object.keys(S.real).forEach(function (k) {
       var d = S.real[k], p = S.prod[k];
-      if (!d || d.fonte === 'exemplo' || !d.dre || !p || !p.itens || !procs.length) { out[k] = d; return; }
-      var C = PR.consumoMes(p, S.prod.depara, procs, ins), dre = Object.assign({}, d.dre), det = Object.assign({}, d.det || {}), dd = Object.assign({}, det.dre || {}), compra = {};
+      if (!d || d.fonte === 'exemplo' || !d.dre || !p || !p.itens || !ficha) { out[k] = d; return; }
+      var C = PR.consumoMes(p, S.prod.depara, procs, ins);
+      if (!PR.usaConsumo(C)) { out[k] = Object.assign({}, d, { cmvCob: C.cob }); return; }
+      var dre = Object.assign({}, d.dre), det = Object.assign({}, d.det || {}), dd = Object.assign({}, det.dre || {}), compra = {};
       PR.LINHAS_CMV.forEach(function (id) { compra[id] = +dre[id] || 0; dre[id] = C.dre[id]; dd[id] = C.det[id]; });
       det.dre = dd;
       out[k] = Object.assign({}, d, { dre: dre, det: det, cmvFonte: 'consumo', cmvCompra: compra, cmvSemFicha: C.semRec });
@@ -88,7 +90,8 @@ export function iniciarApp(rootEl, ctx) {
     var cmpC = 0, cmpU = 0;
     cons.forEach(function (m) { var r = realDoc(a, m); PR.LINHAS_CMV.forEach(function (id) { cmpC += r.cmvCompra[id] || 0; cmpU += +r.dre[id] || 0; }); });
     return '<div class="banner info"><span><b>CMV pelo consumo.</b> ' + (cons.length ? 'De ' + listaMeses(cons) + ' o CMV é o que os procedimentos realizados usaram, pela ficha técnica: ' + R0(cmpU) + '. As compras de insumos desses meses (' + R0(cmpC) + ') ficam só no fluxo de caixa.' : '') +
-      (comp.length ? ' ' + listaMeses(comp) + (comp.length === 1 ? ' está' : ' estão') + ' pela compra, porque ainda não há procedimentos realizados importados.' : '') + '</span></div>';
+      (comp.length ? ' ' + listaMeses(comp) + (comp.length === 1 ? ' está' : ' estão') + ' pela compra, porque ainda não ' + (comp.some(function (m) { var r = realDoc(a, m); return r && r.cmvCob != null; }) ? 'há procedimentos realizados suficientes ligados à precificação (mínimo ' + Math.round(PR.COB_MIN * 100) + '% do valor do mês).' : 'há procedimentos realizados importados.') : '') +
+      (!PR.temFichaCMV(S.procs || [], S.insumos || []) && cons.length === 0 ? ' A ficha técnica da precificação ainda não tem insumos com custo, então o CMV segue pela compra.' : '') + '</span></div>';
   }
   function ultimoReal(ano) { for (var m = 11; m >= 0; m--) if (realDoc(ano, m)) return m; return -1; }
   function realSerie(ano, kind) {
@@ -972,6 +975,7 @@ export function iniciarApp(rootEl, ctx) {
     ['pag', 'Data de pagamento / recebimento', /pagamento|pago em|baixa|quitac|data.*receb|liquida|data do pag/],
     ['cat', 'Categoria (plano de contas)', /categoria|plano de conta|conta gerencial|classifica/],
     ['desc', 'Descrição', /descri|historico|observ/],
+    ['cli', 'Cliente / paciente', /cliente|paciente|fornecedor|favorecido/],
     ['val', 'Valor', /^valor|valor \(r\$\)|montante|^total/],
     ['tipo', 'Tipo (receita / despesa)', /^tipo|natureza|operac|entrada.*saida|receita.*despesa/],
     ['sit', 'Situação', /situac|status/]
@@ -1048,7 +1052,9 @@ export function iniciarApp(rootEl, ctx) {
     var ms = Object.keys(R.meses).sort();
     var mesRows = ms.map(function (k) {
       var M = R.meses[k], ex = S.real[k], D = T.fechaDRE(M.dre), F = T.fechaDFC(M.dfc, 0);
-      return '<tr><td><input type="checkbox" id="im-' + k + '" data-in="imes" data-k="' + k + '"' + (I.sel[k] ? ' checked' : '') + '></td><td><label for="im-' + k + '">' + MESES_LONGOS[+k.slice(5) - 1] + '/' + k.slice(0, 4) + '</label></td><td class="n">' + M.n + '</td><td class="n">' + f0(D.rb) + '</td><td class="n">' + f0(D.ebitda) + '</td><td class="n">' + f0(F['var']) + '</td><td>' + (ex ? '<span class="chip ' + (ex.fonte === 'exemplo' ? 'warn' : 'info') + '">substitui ' + (ex.fonte === 'exemplo' ? 'exemplo' : 'importação anterior') + '</span>' : '') + '</td></tr>';
+      var PM = I.prod && I.prod.ok ? I.prod.meses[k] : null, propria = S.prod[k] && S.prod[k].fonte !== 'erp-receitas';
+      return '<tr><td><input type="checkbox" id="im-' + k + '" data-in="imes" data-k="' + k + '"' + (I.sel[k] ? ' checked' : '') + '></td><td><label for="im-' + k + '">' + MESES_LONGOS[+k.slice(5) - 1] + '/' + k.slice(0, 4) + '</label></td><td class="n">' + M.n + '</td><td class="n">' + f0(D.rb) + '</td><td class="n">' + f0(D.ebitda) + '</td><td class="n">' + f0(F['var']) + '</td>' +
+        (I.prod && I.prod.ok ? '<td class="n">' + (propria ? '<span class="muted" title="O mês já tem relatório de procedimentos próprio">mantém relatório</span>' : PM ? f0(PM.q) : '—') + '</td>' : '') + '<td>' + (ex ? '<span class="chip ' + (ex.fonte === 'exemplo' ? 'warn' : 'info') + '">substitui ' + (ex.fonte === 'exemplo' ? 'exemplo' : 'importação anterior') + '</span>' : '') + '</td></tr>';
     }).join('');
     var nSel = ms.filter(function (k) { return I.sel[k]; }).length, semDest = Object.keys(R.cats).filter(function (k) { return !I.dest[k]; }).length;
     html += '<div class="card steps"><div class="spread"><div class="step-h"><span class="no">1</span><h2>' + esc(I.nome) + '</h2></div><div class="row">' + (I.sheets.length > 1 ? sel('imp-sheet', I.sheets.map(function (s, i) { return [i, s.name]; }), I.sheet, 'data-in="isheet" aria-label="Aba"') : '') + '<button class="btn" data-act="imp-cancel">Cancelar</button></div></div>' +
@@ -1057,7 +1063,8 @@ export function iniciarApp(rootEl, ctx) {
       '<div class="step-h"><span class="no">3</span><h3>De-para das categorias do ERP</h3><span class="note">' + (semDest ? semDest + ' categoria(s) sem destino ficam fora da importação' : 'Todas as categorias têm destino') + '</span></div>' +
       '<div class="tw max" data-keep="dp"><table class="t"><thead><tr><th>Categoria no ERP</th><th class="n">Lançamentos</th><th class="n">Total (R$)</th><th>Destino na DRE / caixa</th><th></th></tr></thead><tbody>' + (catRows || '<tr><td colspan="5" class="muted">Indique a coluna de categoria e a de valor.</td></tr>') + '</tbody></table></div>' +
       '<div class="step-h"><span class="no">4</span><h3>Meses a importar</h3><span class="note">Cada mês marcado substitui o realizado já gravado</span></div>' +
-      '<div class="tw"><table class="t"><thead><tr><th></th><th>Mês</th><th class="n">Lançamentos</th><th class="n">Receita bruta</th><th class="n">EBITDA</th><th class="n">Variação de caixa</th><th></th></tr></thead><tbody>' + (mesRows || '<tr><td colspan="7" class="muted">Nenhum mês reconhecido. Confira as colunas de data.</td></tr>') + '</tbody></table></div>' +
+      '<div class="tw"><table class="t"><thead><tr><th></th><th>Mês</th><th class="n">Lançamentos</th><th class="n">Receita bruta</th><th class="n">EBITDA</th><th class="n">Variação de caixa</th>' + (I.prod && I.prod.ok ? '<th class="n">Atendimentos</th>' : '') + '<th></th></tr></thead><tbody>' + (mesRows || '<tr><td colspan="8" class="muted">Nenhum mês reconhecido. Confira as colunas de data.</td></tr>') + '</tbody></table></div>' +
+      (I.prod && I.prod.ok ? '<p class="note">As receitas deste arquivo trazem o nome do procedimento (' + pct(I.prod.casou) + ' da receita casa com a precificação). A importação também grava os procedimentos realizados de cada mês marcado: o CMV da DRE sai pelo consumo e a margem por procedimento fica disponível. Meses que já têm relatório de procedimentos próprio não são alterados.</p>' : '') +
       '<div class="row"><button class="btn pri" data-act="imp-go"' + (nSel && S.canWrite ? '' : ' disabled') + '>Importar ' + nSel + ' ' + (nSel === 1 ? 'mês' : 'meses') + '</button><span class="note">O de-para usado nesta importação fica salvo para as próximas.</span></div></div>';
     return html + ofCard() + '</div>';
   }
@@ -1088,13 +1095,15 @@ export function iniciarApp(rootEl, ctx) {
       else if (c.sit != null) caixa = (c.venc != null && T.parseMes(row[c.venc])) || comp;
       else caixa = comp;
       var cat = c.cat != null && row[c.cat] != null && String(row[c.cat]).trim() ? String(row[c.cat]).trim() : '(sem categoria)';
-      rows.push({ comp: comp, caixa: caixa, cat: cat, v: v });
+      rows.push({ comp: comp, caixa: caixa, cat: cat, v: v, cli: c.cli != null && row[c.cli] != null ? String(row[c.cli]) : '', desc: c.desc != null && row[c.desc] != null ? String(row[c.desc]) : '' });
       cats[cat] = cats[cat] || { n: 0, t: 0 }; cats[cat].n++; cats[cat].t += v;
     }
     Object.keys(cats).forEach(function (k) { if (I.dest[k] == null) I.dest[k] = S.depara[k] || T.sugereDestino(k, cats[k].t); });
     var meses = T.agregaRealizado(rows, I.dest);
     Object.keys(meses).forEach(function (k) { if (I.sel[k] == null) I.sel[k] = k.slice(0, 4) === String(ano()) || !Object.keys(meses).some(function (q) { return q.slice(0, 4) === String(ano()); }); });
     I.res = { cats: cats, meses: meses, n: rows.length, ign: ign };
+    // receitas com nome de procedimento também viram procedimentos realizados (CMV pelo consumo e margem por procedimento)
+    I.prod = PR.producaoDasReceitas(rows, I.dest, S.procs || [], S.prod.depara);
   }
   function autoCols(hdr) {
     var cols = {}, used = {};
@@ -1172,6 +1181,11 @@ export function iniciarApp(rootEl, ctx) {
       var M = I.res.meses[k];
       var doc = { ano: +k.slice(0, 4), mes: +k.slice(5), dre: M.dre, dfc: M.dfc, det: M.det, linhas: M.n, fonte: 'erp', erp: S.erpcfg.erp || 'A definir', arquivo: I.nome, importadoEm: agora, por: S.uid || null };
       seq = seq.then(function () { return write('realizado/' + k, doc); });
+      var PM = I.prod && I.prod.ok ? I.prod.meses[k] : null;
+      if (PM && (!S.prod[k] || S.prod[k].fonte === 'erp-receitas')) {
+        var pd = Object.assign({ ano: +k.slice(0, 4), mes: +k.slice(5) }, PM, { fonte: 'erp-receitas', sistema: S.erpcfg.erp || 'A definir', arquivo: I.nome, importadoEm: agora, por: S.uid || null });
+        S.prod[k] = pd; seq = seq.then(function () { return write('producao/' + k, pd); });
+      }
     });
     Object.keys(I.dest).forEach(function (c) { if (I.dest[c] && I.res.cats[c]) S.depara[c] = I.dest[c]; });
     seq.then(function () { return write('erp/depara', { map: S.depara }); }).then(function () {
