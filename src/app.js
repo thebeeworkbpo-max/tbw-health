@@ -45,7 +45,7 @@ export function iniciarApp(rootEl, ctx) {
       view: 'visao', ano: null, mes: null, per: 'ytd',
       prec: { q: '', g: '', st: '', forma: 'pix', sort: 'o', dir: 1 },
       ins: { q: '', cat: '' }, sel: null, meta: null,
-      dreView: 'cmp', dreBase: 'real', dfcView: 'cmp', dfcBase: 'real', open: {},
+      dreView: 'cmp', dreBase: 'real', dreFmt: 'ambos', dfcView: 'cmp', dfcBase: 'real', open: {},
       imp: null, impB: null, impC: null, conc: { mes: null, q: '', conta: '' }, of: { cfg: null, busy: false }, sim: { local: {}, proc: null, dur: 60 }, mp: { hon: true, rk: 'maiores', top: '15', q: '', sort: 'mc', dir: -1, dp: false }, impP: null, orcCresc: 5, modal: null, toast: null, pend: false
     }
   };
@@ -560,6 +560,15 @@ export function iniciarApp(rootEl, ctx) {
       var totO = fecha(kind, T.somaMeses(d.orcS, range(0, 11)), siBase), rIx = range(0, 11).filter(function (m) { return d.real.has[m]; });
       var totR = rIx.length ? fecha(kind, T.somaMeses(d.real.v, rIx), siBase) : null, totOR = fecha(kind, T.somaMeses(d.orcS, rIx), siBase);
       var mh = range(0, 11).map(function (m) { return '<th class="n">' + mesNome(m) + (d.real.has[m] ? '' : (b === 'orc' ? '' : '*')) + '</th>'; }).join('');
+      var fmt = kind === 'dre' ? S.ui.dreFmt : 'rs';
+      // célula com valor e/ou percentual (análise vertical sobre a receita bruta; na variação, variação % sobre o orçado)
+      function cel(x, p, cls, bold) {
+        if (x == null) return '<td class="n">—</td>';
+        var a = f0(x), pp = p == null || !isFinite(p) || Math.round(x) === 0 ? '' : pct(p);
+        var inner = fmt === 'av' ? (pp || '—') : fmt === 'ambos' && pp ? a + '<small class="av-p">' + pp + '</small>' : a;
+        return '<td class="n' + (cls || '') + '">' + (bold ? '<b>' + inner + '</b>' : inner) + '</td>';
+      }
+      function rbDe(F) { return F ? T.exibe(T.DRE_BY.rb, F.rb) : 0; }
       var body = defs.map(function (l) {
         var cls = 'lv-' + l.k;
         function v(c) {
@@ -567,14 +576,24 @@ export function iniciarApp(rootEl, ctx) {
           if (b === 'real') return c.r ? T.exibe(l, c.r[l.id]) : null;
           return c.r ? T.exibe(l, c.r[l.id]) - T.exibe(l, c.o[l.id]) : null;
         }
-        var tds = cols.map(function (c) { var x = v(c); return '<td class="n' + (b === 'var' && x != null ? (x >= 0 ? ' pos' : ' neg') : '') + '">' + (x == null ? '—' : f0(x)) + '</td>'; }).join('');
-        var tv;
+        function p(c, x) {
+          if (kind !== 'dre' || x == null) return null;
+          if (b === 'var') { var o = T.exibe(l, c.o[l.id]); return o ? x / Math.abs(o) : null; }
+          var base = rbDe(b === 'orc' ? c.o : c.r); return base ? x / base : null;
+        }
+        var tds = cols.map(function (c) { var x = v(c); return cel(x, p(c, x), b === 'var' && x != null ? (x >= 0 ? ' pos' : ' neg') : ''); }).join('');
+        var tv, tp = null;
         if (l.k === 'saldo') tv = l.id === 'si' ? (b === 'orc' ? totO.si : totR ? totR.si : null) : (b === 'orc' ? totO.sf : totR ? totR.sf : null);
         else tv = b === 'orc' ? T.exibe(l, totO[l.id]) : b === 'real' ? (totR ? T.exibe(l, totR[l.id]) : null) : (totR ? T.exibe(l, totR[l.id]) - T.exibe(l, totOR[l.id]) : null);
         if (l.k === 'saldo' && b === 'var') tv = null;
-        return '<tr class="' + cls + '"><td class="stick">' + esc(l.n) + '</td>' + tds + '<td class="n"><b>' + (tv == null ? '—' : f0(tv)) + '</b></td></tr>';
+        if (kind === 'dre' && tv != null) {
+          if (b === 'var') { var to = T.exibe(l, totOR[l.id]); tp = to ? tv / Math.abs(to) : null; }
+          else { var tb = rbDe(b === 'orc' ? totO : totR); tp = tb ? tv / tb : null; }
+        }
+        return '<tr class="' + cls + '"><td class="stick">' + esc(l.n) + '</td>' + tds + cel(tv, tp, '', true) + '</tr>';
       }).join('');
-      html += '<div class="row">' + seg(baseK, [['real', 'Realizado'], ['orc', 'Orçado'], ['var', 'Variação (real − orçado)']], b) + '</div>' +
+      html += '<div class="row">' + seg(baseK, [['real', 'Realizado'], ['orc', 'Orçado'], ['var', 'Variação (real − orçado)']], b) +
+        (kind === 'dre' ? seg('dreFmt', [['ambos', 'R$ e %'], ['rs', 'Só R$'], ['av', b === 'var' ? 'Só variação %' : 'Só %']], fmt) + '<span class="note">' + (b === 'var' ? '% = variação sobre o orçado' : '% = participação na receita bruta do mês') + '</span>' : '') + '</div>' +
         '<div class="tw" data-keep="dem-' + kind + '"><table class="t dem"><thead><tr><th class="stick">R$</th>' + mh + '<th class="n">' + (b === 'orc' ? 'Ano' : 'Acumulado real') + '</th></tr></thead><tbody>' + body + '</tbody></table></div>' +
         (b !== 'orc' ? '<p class="note">* mês sem realizado importado. O total acumulado soma só os meses com realizado' + (b === 'var' ? ' e compara com o orçado desses mesmos meses' : '') + '.</p>' : '');
     }
@@ -587,7 +606,7 @@ export function iniciarApp(rootEl, ctx) {
     var chip = '';
     if (vp != null && Math.abs(vp) >= 0.1 && Math.abs(diff) >= 500 && l.k !== 'saldo') chip = '<span class="chip ' + (fav ? 'good' : 'bad') + '">' + (fav ? 'favorável' : 'atenção') + '</span>';
     var drill = l.k === 'leaf' && dR != null ? ' drill' + (S.ui.open[kind + l.id] ? ' open' : '') : '';
-    var avO = kind === 'dre' && baseO ? pct(vo / baseO * (l.k === 'tot' ? 1 : 1)) : '', avR = kind === 'dre' && baseR && vr != null ? pct(vr / baseR) : '';
+    var avO = kind === 'dre' && baseO ? pct(dO / baseO) : '', avR = kind === 'dre' && baseR && dR != null ? pct(dR / baseR) : '';
     return '<tr class="lv-' + l.k + drill + '"' + (drill ? ' data-act="drill" data-id="' + kind + l.id + '"' : '') + '><td>' + esc(l.n) + '</td><td class="n">' + f0(dO) + '</td><td class="n av">' + avO + '</td><td class="n">' + (dR == null ? '—' : f0(dR)) + '</td><td class="n av">' + avR + '</td>' +
       '<td class="n ' + (diff == null || Math.abs(diff) < 0.5 ? '' : fav ? 'pos' : 'neg') + '">' + (diff == null ? '—' : f0(diff)) + '</td><td class="n ' + (vp == null ? '' : fav ? 'pos' : 'neg') + '">' + (vp == null ? '—' : pct(vp)) + '</td><td>' + chip + '</td></tr>';
   }
@@ -1482,20 +1501,22 @@ export function iniciarApp(rootEl, ctx) {
   function expDem(kind) {
     var a = ano(), d = dadosDem(kind, a), defs = kind === 'dre' ? T.DRE : T.DFC, ix = idxs(), ixR = ix.filter(function (m) { return d.real.has[m]; });
     var FO = fecha(kind, T.somaMeses(d.orcS, ix), siAte(kind, a, ix[0], 'orc')), FR = fecha(kind, T.somaMeses(d.real.v, ixR), siAte(kind, a, ix[0], 'real'));
-    var cmp = [[perLabel(), 'Orçado', 'Realizado', 'Variação R$', 'Variação %']].concat(defs.map(function (l) {
+    var dre = kind === 'dre', p4 = function (x) { return Math.round(x * 10000) / 10000; };
+    var cmp = [[perLabel(), 'Orçado'].concat(dre ? ['% RB orçado'] : [], ['Realizado'], dre ? ['% RB realizado'] : [], ['Variação R$', 'Variação %'])].concat(defs.map(function (l) {
       var o = l.k === 'saldo' ? FO[l.id] : T.exibe(l, FO[l.id]), r = ixR.length ? (l.k === 'saldo' ? FR[l.id] : T.exibe(l, FR[l.id])) : null;
-      return [l.n, rnd2(o), r == null ? '' : rnd2(r), r == null ? '' : rnd2(r - o), r == null || !o ? '' : rnd2((r - o) / Math.abs(o) * 100) / 100];
+      return [l.n, rnd2(o)].concat(dre ? [FO.rb ? p4(o / FO.rb) : ''] : [], [r == null ? '' : rnd2(r)], dre ? [r != null && FR.rb ? p4(r / FR.rb) : ''] : [], [r == null ? '' : rnd2(r - o), r == null || !o ? '' : rnd2((r - o) / Math.abs(o) * 100) / 100]);
     }));
-    function mensal(base) {
-      return [['R$'].concat(T.MESES)].concat(defs.map(function (l) {
+    function mensal(base, pc) {
+      return [[pc ? '% da receita bruta' : 'R$'].concat(T.MESES)].concat(defs.map(function (l) {
         return [l.n].concat(range(0, 11).map(function (m) {
           if (base === 'real' && !d.real.has[m]) return '';
           var F = base === 'orc' ? fecha(kind, T.somaMeses(d.orcS, [m]), siAte(kind, a, m, 'orc')) : fecha(kind, T.somaMeses(d.real.v, [m]), siAte(kind, a, m, 'real'));
-          return rnd2(l.k === 'saldo' ? F[l.id] : T.exibe(l, F[l.id]));
+          var x = l.k === 'saldo' ? F[l.id] : T.exibe(l, F[l.id]);
+          return pc ? (F.rb ? p4(x / F.rb) : '') : rnd2(x);
         }));
       }));
     }
-    exportar((kind === 'dre' ? 'DRE' : 'DFC') + '_' + a + '_' + cfg().clinica.replace(/[^\wÀ-ú]+/g, '_') + '.xlsx', [{ name: 'Orçado x Realizado', aoa: cmp }, { name: 'Realizado mês a mês', aoa: mensal('real') }, { name: 'Orçado mês a mês', aoa: mensal('orc') }]);
+    exportar((kind === 'dre' ? 'DRE' : 'DFC') + '_' + a + '_' + cfg().clinica.replace(/[^\wÀ-ú]+/g, '_') + '.xlsx', [{ name: 'Orçado x Realizado', aoa: cmp }, { name: 'Realizado mês a mês', aoa: mensal('real') }].concat(dre ? [{ name: 'Realizado mês a mês (%)', aoa: mensal('real', true) }] : [], [{ name: 'Orçado mês a mês', aoa: mensal('orc') }], dre ? [{ name: 'Orçado mês a mês (%)', aoa: mensal('orc', true) }] : []));
   }
   function expPrec() {
     var rows = precRows();
@@ -1716,6 +1737,7 @@ export function iniciarApp(rootEl, ctx) {
     dreView: function (b) { S.ui.dreView = b.dataset.v; render(); },
     dfcView: function (b) { S.ui.dfcView = b.dataset.v; render(); },
     dreBase: function (b) { S.ui.dreBase = b.dataset.v; render(); },
+    dreFmt: function (b) { S.ui.dreFmt = b.dataset.v; render(); },
     dfcBase: function (b) { S.ui.dfcBase = b.dataset.v; render(); },
     drill: function (b) { var k = b.dataset.id; S.ui.open[k] = !S.ui.open[k]; render(); },
     'exp-dre': function () { expDem('dre'); }, 'exp-dfc': function () { expDem('dfc'); }, 'exp-prec': expPrec, 'exp-orc': expOrc,
