@@ -46,7 +46,7 @@ export function iniciarApp(rootEl, ctx) {
       prec: { q: '', g: '', st: '', forma: 'pix', sort: 'o', dir: 1 },
       ins: { q: '', cat: '' }, sel: null, meta: null,
       dreView: 'cmp', dreBase: 'real', dreFmt: 'ambos', dfcView: 'cmp', dfcBase: 'real', open: {},
-      imp: null, impB: null, impC: null, conc: { mes: null, q: '', conta: '' }, of: { cfg: null, busy: false }, sim: { local: {}, proc: null, dur: 60 }, mp: { hon: true, rk: 'maiores', top: '15', q: '', sort: 'mc', dir: -1, dp: false }, impP: null, orcCresc: 5, modal: null, toast: null, pend: false
+      imp: null, impB: null, impC: null, conc: { mes: null, q: '', conta: '' }, of: { cfg: null, busy: false }, sim: { local: {}, proc: null, dur: 60 }, mp: { rk: 'maiores', top: '15', q: '', sort: 'mc', dir: -1, dp: false }, impP: null, orcCresc: 5, modal: null, toast: null, pend: false
     }
   };
   var REQ = ['config/geral', 'base/insumos', 'base/procedimentos', 'orcamento', 'realizado', 'erp/depara', 'erp/config', 'banco', 'cartao', 'conexoes/openfinance', 'simulador/config', 'producao'];
@@ -559,7 +559,7 @@ export function iniciarApp(rootEl, ctx) {
     if (kind !== 'dre' && vw === 'proc') vw = 'cmp';
     var abas = [['cmp', 'Orçado × realizado'], ['mensal', 'Mês a mês']].concat(kind === 'dre' ? [['proc', 'Margem por procedimento']] : []);
     var ctl = anoCtl() + (vw === 'cmp' || vw === 'proc' ? perCtl() : '') + seg(viewK, abas, vw) + '<button class="btn" data-act="exp-' + (vw === 'proc' ? 'mproc' : kind) + '">Exportar Excel</button>';
-    if (vw === 'proc') sub = 'Margem de contribuição de cada procedimento realizado · quantidades do sistema da clínica, custos da precificação';
+    if (vw === 'proc') sub = 'A DRE do período distribuída pelos procedimentos realizados no sistema da clínica';
     var html = top(nome + ' · ' + a, sub, ctl) + '<div class="view">' + bannerEx();
     if (vw === 'proc') return html + vMargemProc() + '</div>';
     if (kind === 'dre') html += notaCMV(a, vw === 'mensal' ? range(0, 11).filter(function (m) { return d.real.has[m]; }) : ixR);
@@ -647,33 +647,24 @@ export function iniciarApp(rootEl, ctx) {
     return ks.map(function (c) { return '<tr class="det"><td>' + esc(c) + '</td><td></td><td></td><td class="n">' + f0(l.s * agg[c]) + '</td><td colspan="4"></td></tr>'; }).join('');
   }
 
-  /* ================= Margem por procedimento (aba da DRE) ================= */
+  /* ================= Margem por procedimento (aba da DRE) =================
+     Tudo amarrado à DRE do período: receita, deduções e CSV da DRE distribuídos por procedimento; CMV pelo consumo. */
   function prodDoc(a, m) { return S.prod[ym(a, m)] || null; }
   function prodMeses(a) { return range(0, 11).filter(function (m) { return prodDoc(a, m); }); }
   function prodDocs() { var o = {}; Object.keys(S.prod).forEach(function (k) { if (/^\d{4}-\d{2}$/.test(k)) o[k] = S.prod[k]; }); return o; }
-  function mixCartao(a, ms, rec) {
-    var cart = 0, tem = false;
-    ms.forEach(function (m) { var d = S.cartao[ym(a, m)]; if (d && d.formas) { tem = true; ['credito', 'debito'].forEach(function (f) { if (d.formas[f]) cart += +d.formas[f].bruto || 0; }); } });
-    if (tem && rec > 0) return { v: Math.min(1, cart / rec), fonte: 'vendas da maquininha no período' };
-    var o = orcDoc(a); return { v: o && o.mixCartao != null ? +o.mixCartao : 0.6, fonte: 'premissa do planejamento' };
-  }
+  function mesesDRE(a, ix) { return ix.filter(function (m) { var r = realDoc(a, m); return r && r.dre && r.fonte !== 'exemplo'; }); }
   function dadosMP(a, ms) {
-    var its = PR.somaItens(ms.map(function (m) { return prodDoc(a, m); })), rec = sum(its.map(function (x) { return x.liq; }));
-    var mix = mixCartao(a, ms, rec), mapa = PR.resolve(its.map(function (x) { return x.n; }), S.prod.depara, S.procs || []);
-    var M = PR.margens(its, mapa, S.procs || [], S.insumos || [], cfg(), { mix: mix.v, semHonorario: !S.ui.mp.hon });
-    var sc = simCfg(), F = 0, msR = [], dreS = {};
-    ms.forEach(function (m) {
-      var r = realDoc(a, m); if (!r || !r.dre || r.fonte === 'exemplo') return;
-      msR.push(m); F += PR.fixosMes(r.dre, SIM.LINHAS, function (id) { return SIM.ehFixo(sc, id); }).F;
-      Object.keys(r.dre).forEach(function (k) { dreS[k] = (dreS[k] || 0) + (+r.dre[k] || 0); });
-    });
-    return { M: M, mapa: mapa, its: its, mix: mix, F: F, temF: msR.length === ms.length, msR: msR, D: msR.length ? T.fechaDRE(dreS) : null };
+    var X = PR.margensDRE(ms.map(function (m) { return { k: ym(a, m), prod: prodDoc(a, m), dre: realDoc(a, m).dre }; }), S.procs || [], S.insumos || [], S.prod.depara);
+    X.its = PR.somaItens(ms.map(function (m) { return prodDoc(a, m); }).filter(Boolean));
+    X.mapa = PR.resolve(X.its.map(function (x) { return x.n; }), S.prod.depara, S.procs || []);
+    return X;
   }
   function nomeLimpo(n, max) { var s = String(n).replace(/\*/g, '').replace(/\s+/g, ' ').trim(); return max && s.length > max ? s.slice(0, max - 1) + '…' : s; }
   function tipMP(r) {
-    return nomeLimpo(r.n) + (PR.chave(r.n) !== PR.chave(r.proc) ? '\nNa precificação: ' + nomeLimpo(r.proc, 60) : '') + '\n' + f0(r.q) + (r.q === 1 ? ' atendimento' : ' atendimentos') + ' · ticket médio ' + R2(r.ticket) +
-      '\nReceita            ' + R0(r.rec) + '\nImpostos e taxas  −' + R0(r.imp) + (r.hon ? '\nHonorário médico  −' + R0(r.hon) : '') + '\nInsumos           −' + R0(r.cmv + r.dir) +
-      '\nMargem             ' + R0(r.mc) + ' (' + pct(r.mcp) + ')';
+    return nomeLimpo(r.n) + (r.sem ? '\nSem ficha na precificação' : PR.chave(r.n) !== PR.chave(r.proc) ? '\nNa precificação: ' + nomeLimpo(r.proc, 60) : '') +
+      '\nNo sistema: ' + f0(r.q) + (r.q === 1 ? ' atendimento' : ' atendimentos') + ' · ' + R0(r.liq) +
+      '\nReceita (DRE)   ' + R0(r.rec) + '\nDeduções       −' + R0(r.ded) + '\nCMV (consumo)  −' + R0(r.cmv) + '\nCSV            −' + R0(r.csv) +
+      '\nMargem          ' + R0(r.mc) + ' (' + pct(r.mcp) + ')';
   }
   function barrasH(items, aria, o) {
     if (!items.length) return '<p class="note">Sem procedimentos no período.</p>';
@@ -690,84 +681,82 @@ export function iniciarApp(rootEl, ctx) {
     }).join('');
     return '<svg class="chart" viewBox="0 0 ' + W + ' ' + H + '" width="100%" role="img" aria-label="' + esc(aria) + '">' + (lo < 0 ? '<line class="zero" x1="' + x0 + '" x2="' + x0 + '" y1="0" y2="' + H + '"/>' : '') + s + '</svg>';
   }
-  function mpCascata(t, F, temF, hon) {
-    var st = [['Receita', t.rec, 'tot'], ['Impostos e taxas', -t.imp], hon ? ['Honorário médico', -t.hon] : null, ['Insumos (CMV)', -t.cmv], t.dir > 0.5 ? ['Estrutura e exames', -t.dir] : null, ['Margem de contribuição', t.mc, 'tot']].filter(Boolean);
-    if (temF) st.push(['Custos fixos', -F], ['Resultado', t.mc - F, 'res']);
+  function mpCascata(D) {
+    var abaixo = D.dep - D.fin_rec + D.fin_desp + D.ir;
+    var st = [['Receita bruta', D.rb, 'tot'], ['Deduções', -D.ded], ['CMV (consumo)', -D.cmv], ['CSV', -D.csv], ['Margem de contribuição', D.mc, 'tot'], ['Despesas operacionais', -D.dop], ['EBITDA', D.ebitda, 'tot']];
+    if (Math.abs(abaixo) > 0.5) st.push(['Financeiro, deprec. e IR', -abaixo]);
+    st.push(['Resultado líquido', D.res, 'res']);
     var run = 0, bars = st.map(function (s) { var a, b; if (s[2]) { a = 0; b = s[1]; } else { a = run; b = run + s[1]; } run = b; return { n: s[0], v: s[1], a: a, b: b, k: s[2] }; });
-    var W = 640, H = 260, T0 = 20, B = 44, n = bars.length, bw = W / n, ih = H - T0 - B;
+    var W = 680, H = 270, T0 = 20, B = 44, n = bars.length, bw = W / n, ih = H - T0 - B;
     var hi = Math.max.apply(null, bars.map(function (b) { return Math.max(b.a, b.b); }).concat([1])), lo = Math.min(0, Math.min.apply(null, bars.map(function (b) { return Math.min(b.a, b.b); })));
     var y = function (v) { return T0 + (hi - v) / (hi - lo) * ih; };
     var s = bars.map(function (b, i) {
-      var x = i * bw + bw * 0.18, w = bw * 0.64, y1 = y(Math.max(b.a, b.b)), h = Math.max(1.5, Math.abs(y(b.a) - y(b.b)));
+      var x = i * bw + bw * 0.16, w = bw * 0.68, y1 = y(Math.max(b.a, b.b)), h = Math.max(1.5, Math.abs(y(b.a) - y(b.b)));
       var cls = b.k === 'tot' ? 'w-tot' : b.k === 'res' ? (b.v < 0 ? 'w-res neg' : 'w-res') : 'w-dec';
-      var ln = i < n - 1 ? '<line class="w-ln" x1="' + (x + w) + '" x2="' + ((i + 1) * bw + bw * 0.18) + '" y1="' + y(b.b) + '" y2="' + y(b.b) + '"/>' : '';
+      var ln = i < n - 1 ? '<line class="w-ln" x1="' + (x + w) + '" x2="' + ((i + 1) * bw + bw * 0.16) + '" y1="' + y(b.b) + '" y2="' + y(b.b) + '"/>' : '';
       var ws = b.n.split(' '), l1 = [], l2 = [];
-      ws.forEach(function (p) { (l1.join(' ').length + p.length < 12 && !l2.length ? l1 : l2).push(p); });
+      ws.forEach(function (p) { (l1.join(' ').length + p.length < 11 && !l2.length ? l1 : l2).push(p); });
       return '<rect class="' + cls + '" x="' + x + '" y="' + y1 + '" width="' + w + '" height="' + h + '" rx="3"/>' + ln +
         '<text class="lbl-strong" x="' + (x + w / 2) + '" y="' + (y1 - 6) + '" text-anchor="middle">' + compact(b.v) + '</text>' +
         '<text x="' + (x + w / 2) + '" y="' + (H - B + 18) + '" text-anchor="middle">' + esc(l1.join(' ')) + '</text>' + (l2.length ? '<text x="' + (x + w / 2) + '" y="' + (H - B + 32) + '" text-anchor="middle">' + esc(l2.join(' ')) + '</text>' : '') +
-        '<rect class="hit" x="' + (i * bw) + '" y="0" width="' + bw + '" height="' + H + '" data-tip="' + esc(b.n + '\n' + R0(b.v) + (t.rec ? ' · ' + pct(b.v / t.rec) + ' da receita' : '')) + '"/>';
+        '<rect class="hit" x="' + (i * bw) + '" y="0" width="' + bw + '" height="' + H + '" data-tip="' + esc(b.n + '\n' + R0(b.v) + (D.rb ? ' · ' + pct(b.v / D.rb) + ' da receita bruta' : '')) + '"/>';
     }).join('');
-    return '<svg class="chart" viewBox="0 0 ' + W + ' ' + H + '" width="100%" role="img" aria-label="Da receita dos procedimentos ao resultado">' + (lo < 0 ? '<line class="zero" x1="0" x2="' + W + '" y1="' + y(0) + '" y2="' + y(0) + '"/>' : '') + s + '</svg>';
+    return '<svg class="chart" viewBox="0 0 ' + W + ' ' + H + '" width="100%" role="img" aria-label="DRE do período da receita ao resultado">' + (lo < 0 ? '<line class="zero" x1="0" x2="' + W + '" y1="' + y(0) + '" y2="' + y(0) + '"/>' : '') + s + '</svg>';
   }
   function mpMensal(a) {
-    var ms = prodMeses(a); if (ms.length < 2) return '';
-    var sc = simCfg(), pts = range(0, 11).map(function (m) {
-      if (!prodDoc(a, m)) return null;
-      var X = dadosMP(a, [m]), r = realDoc(a, m), F = r && r.dre && r.fonte !== 'exemplo' ? PR.fixosMes(r.dre, SIM.LINHAS, function (id) { return SIM.ehFixo(sc, id); }).F : null;
-      return { m: m, mc: X.M.tot.mc, rec: X.M.tot.rec, F: F };
-    });
-    var W = 1100, H = 230, L = 52, Rm = 8, T0 = 12, B = 24, iw = W - L - Rm, ih = H - T0 - B, cw = iw / 12;
-    var hi = niceMax(Math.max.apply(null, pts.filter(Boolean).map(function (p) { return Math.max(p.mc, p.F || 0); }).concat([1])));
-    var lo = Math.min(0, Math.min.apply(null, pts.filter(Boolean).map(function (p) { return p.mc; })));
+    var ms = mesesDRE(a, range(0, 11)); if (ms.length < 2) return '';
+    var pts = range(0, 11).map(function (m) { if (ms.indexOf(m) < 0) return null; var D = T.fechaDRE(realDoc(a, m).dre); return { m: m, rb: D.rb, mc: D.mc, dop: D.dop, eb: D.ebitda, p: !!prodDoc(a, m) }; });
+    var W = 1100, H = 230, L = 52, Rm = 8, T0 = 12, B = 24, iw = W - L - Rm, ih = H - T0 - B, cw = iw / 12, ok_ = pts.filter(Boolean);
+    var hi = niceMax(Math.max.apply(null, ok_.map(function (p) { return Math.max(p.mc, p.dop); }).concat([1]))), lo = Math.min(0, Math.min.apply(null, ok_.map(function (p) { return p.mc; })));
     var y = function (v) { return T0 + (hi - v) / (hi - lo) * ih; };
     var grid = [0, 0.5, 1].map(function (f) { var v = lo + (hi - lo) * f; return '<line x1="' + L + '" x2="' + (W - Rm) + '" y1="' + y(v) + '" y2="' + y(v) + '"/><text x="' + (L - 6) + '" y="' + (y(v) + 4) + '" text-anchor="end">' + compact(v).replace('R$ ', '') + '</text>'; }).join('');
     var s = pts.map(function (p, m) {
       var cx = L + m * cw, lbl = '<text x="' + (cx + cw / 2) + '" y="' + (H - 6) + '" text-anchor="middle">' + mesNome(m) + '</text>';
       if (!p) return lbl;
       var y1 = y(Math.max(0, p.mc)), h = Math.max(1.5, Math.abs(y(p.mc) - y(0)));
-      return lbl + '<rect class="b-real" x="' + (cx + cw * 0.2) + '" y="' + y1 + '" width="' + (cw * 0.6) + '" height="' + h + '" rx="3"/>' +
-        (p.F != null ? '<line class="mk-orc" x1="' + (cx + cw * 0.1) + '" x2="' + (cx + cw * 0.9) + '" y1="' + y(p.F) + '" y2="' + y(p.F) + '"/>' : '') +
-        '<rect class="hit" x="' + cx + '" y="0" width="' + cw + '" height="' + H + '" data-tip="' + esc(MESES_LONGOS[m] + '\nReceita dos procedimentos ' + R0(p.rec) + '\nMargem de contribuição  ' + R0(p.mc) + (p.F != null ? '\nCustos fixos           ' + R0(p.F) + '\nResultado              ' + R0(p.mc - p.F) : '\nSem realizado do mês')) + '"/>';
+      return lbl + '<rect class="b-real' + (p.mc < 0 ? ' neg' : '') + '" x="' + (cx + cw * 0.2) + '" y="' + y1 + '" width="' + (cw * 0.6) + '" height="' + h + '" rx="3"/>' +
+        '<line class="mk-orc" x1="' + (cx + cw * 0.1) + '" x2="' + (cx + cw * 0.9) + '" y1="' + y(p.dop) + '" y2="' + y(p.dop) + '"/>' +
+        '<rect class="hit" x="' + cx + '" y="0" width="' + cw + '" height="' + H + '" data-tip="' + esc(MESES_LONGOS[m] + (p.p ? '' : ' · sem procedimentos importados') + '\nReceita bruta           ' + R0(p.rb) + '\nMargem de contribuição  ' + R0(p.mc) + '\nDespesas operacionais   ' + R0(p.dop) + '\nEBITDA                  ' + R0(p.eb)) + '"/>';
     }).join('');
-    return '<div class="card"><header><div><h2>Margem dos procedimentos × custos fixos, mês a mês</h2><p>Barra: margem de contribuição · traço: custos fixos do realizado. Barra abaixo do traço = mês que não pagou os fixos.</p></div></header>' +
-      '<svg class="chart" viewBox="0 0 ' + W + ' ' + H + '" width="100%" role="img" aria-label="Margem de contribuição e custos fixos por mês"><g class="grid">' + grid + '</g>' + s + '</svg></div>';
+    return '<div class="card"><header><div><h2>Margem de contribuição × despesas operacionais, mês a mês</h2><p>Valores da DRE · barra: margem de contribuição · traço: despesas operacionais. Barra abaixo do traço = EBITDA negativo no mês.</p></div></header>' +
+      '<svg class="chart" viewBox="0 0 ' + W + ' ' + H + '" width="100%" role="img" aria-label="Margem de contribuição e despesas operacionais por mês">' + '<g class="grid">' + grid + '</g>' + s + '</svg></div>';
   }
   function vMargemProc() {
-    var a = ano(), ix = idxs(), ms = ix.filter(function (m) { return prodDoc(a, m); }), U = S.ui.mp, todos = prodMeses(a);
-    var podeImp = S.canWrite && !visaoCliente();
-    if (!ms.length) return '<div class="card empty"><h2>' + (todos.length ? 'Sem procedimentos realizados em ' + esc(perLabel()) : 'Ainda não há procedimentos realizados de ' + a) + '</h2>' +
-      '<p class="note">A margem por procedimento cruza a quantidade realizada em cada mês, do relatório de produção do sistema da clínica, com os custos da precificação.' + (todos.length ? ' Meses com produção em ' + a + ': ' + todos.map(mesNome).join(', ') + '.' : '') + '</p>' +
-      (podeImp ? '<a class="btn pri" href="#erp">Importar procedimentos realizados</a>' : '') + '</div>';
-    if (!S.procs || !S.procs.length) return '<div class="card empty"><h2>Precificação não carregada</h2><p class="note">A margem usa as fichas técnicas da precificação. Importe a planilha de precificação em Premissas.</p></div>';
-    var X = dadosMP(a, ms), M = X.M, t = M.tot, rows = M.rows, hon = U.hon, res = X.temF ? t.mc - X.F : null;
-    var parcial = !X.temF && X.msR.length ? dadosMP(a, X.msR) : null, resP = parcial ? parcial.M.tot.mc - parcial.F : null;
+    var a = ano(), ix = idxs(), U = S.ui.mp, podeImp = S.canWrite && !visaoCliente();
+    var ms = mesesDRE(a, ix), msP = ms.filter(function (m) { return prodDoc(a, m); }), soP = ix.filter(function (m) { return prodDoc(a, m) && ms.indexOf(m) < 0; });
+    if (!msP.length) return '<div class="card empty"><h2>' + (!ms.length ? 'Sem realizado na DRE em ' + esc(perLabel()) : 'Sem procedimentos realizados em ' + esc(perLabel())) + '</h2>' +
+      '<p class="note">A margem por procedimento distribui a DRE do mês pelos procedimentos realizados no sistema da clínica. Precisa do realizado da DRE e do relatório de procedimentos realizados do mesmo mês.' + (prodMeses(a).length ? ' Meses com procedimentos em ' + a + ': ' + listaMeses(prodMeses(a)) + '.' : '') + '</p>' +
+      (podeImp ? '<a class="btn pri" href="#erp">Abrir conexões</a>' : '') + '</div>';
+    if (!S.procs || !S.procs.length) return '<div class="card empty"><h2>Precificação não carregada</h2><p class="note">O CMV de cada procedimento vem das fichas técnicas da precificação. Importe a planilha de precificação em Premissas.</p></div>';
+    var X = dadosMP(a, ms), D = X.D, t = X.tot, rows = X.rows, nao = X.nao;
     var neg = rows.filter(function (r) { return r.mc < 0; }), negV = sum(neg.map(function (r) { return r.mc; })), p80 = PR.pareto(rows, 0.8);
-    var semMes = ms.filter(function (m) { return X.msR.indexOf(m) < 0; });
-    var html = '<div class="row spread mp-opts"><div class="row"><span class="note">Honorário médico</span>' + seg('mphon', [['1', 'Descontar'], ['0', 'Não descontar']], hon ? '1' : '0') + '</div>' +
-      '<span class="note">Custos pela precificação (' + esc(cfg().origem || 'base atual') + ') · cartão em ' + pct(X.mix.v) + ' das vendas (' + X.mix.fonte + ')</span></div>';
+    var honPrec = (S.procs || []).some(function (p) { return +p.h > 0; });
+    var html = '<p class="note mp-opts">Valores da DRE de ' + esc(listaMeses(ms)) + ' distribuídos por procedimento: receita pelo peso de cada procedimento no valor líquido do sistema da clínica, deduções e CSV na mesma proporção, CMV pelo consumo da ficha técnica. A soma fecha com a margem de contribuição da DRE.' +
+      (honPrec && !(D.csv_hon > 0) ? ' O honorário médico da precificação não é custo nesta DRE (sai como retirada dos sócios) e por isso não entra na margem.' : '') + '</p>';
     html += '<div class="kpis k4">' +
-      kpi('Receita dos procedimentos', R0(t.rec + M.semRec), f0(t.q) + ' atendimentos · ' + rows.length + ' procedimentos') +
-      kpi('Margem de contribuição', R0(t.mc), pct(t.rec ? t.mc / t.rec : 0) + ' da receita' + (hon ? ' · após honorário' : ' · sem honorário'), t.mc < 0 ? 'bad' : '') +
-      kpi('Custos fixos do período', X.msR.length ? R0(X.F) : '—', X.temF ? (X.F ? 'a margem cobre ' + pct(t.mc / X.F) + ' dos fixos' : '') : (X.msR.length ? 'só ' + X.msR.map(mesNome).join(', ') + ' · ' : '') + 'falta o realizado de ' + semMes.map(mesNome).join(', ')) +
-      (res != null ? kpi('Resultado gerencial', R0(res), 'margem − custos fixos', res < 0 ? 'bad' : 'good') : resP != null ? kpi('Resultado gerencial', R0(resP), 'meses com realizado (' + X.msR.map(mesNome).join(', ') + ')', resP < 0 ? 'bad' : 'good') : kpi('Resultado gerencial', '—', 'precisa do realizado do mês')) + '</div>';
+      kpi('Receita bruta (DRE)', R0(D.rb), f0(t.q) + ' atendimentos · ' + rows.length + ' procedimentos') +
+      kpi('Margem de contribuição', R0(D.mc), pct(D.rb ? D.mc / D.rb : 0) + ' da receita bruta', D.mc < 0 ? 'bad' : '') +
+      kpi('Despesas operacionais', R0(D.dop), D.dop ? 'a margem cobre ' + pct(D.mc / D.dop) : '') +
+      kpi('EBITDA', R0(D.ebitda), pct(D.rb ? D.ebitda / D.rb : 0) + ' da receita · resultado líquido ' + R0(D.res), D.ebitda < 0 ? 'bad' : 'good') + '</div>';
     var ins = [];
     if (rows.length) ins.push('<span class="chip info">' + p80 + ' de ' + rows.length + ' procedimentos fazem 80% da margem</span>');
     if (rows[0] && t.mc > 0) ins.push('<span class="chip info">' + esc(nomeLimpo(rows[0].n, 40)) + ': ' + pct(rows[0].part) + ' da margem</span>');
     if (neg.length) ins.push('<span class="chip bad">' + neg.length + (neg.length === 1 ? ' procedimento' : ' procedimentos') + ' com margem negativa: ' + R0(negV) + '</span>');
-    if (t.desc > 0.5) ins.push('<span class="chip warn">Descontos concedidos: ' + R0(t.desc) + ' (' + pct(t.bruto ? t.desc / t.bruto : 0) + ' do valor de tabela)</span>');
-    if (M.sem.length) ins.push('<span class="chip warn">' + R0(M.semRec) + ' de receita sem ficha na precificação (' + M.sem.length + (M.sem.length === 1 ? ' nome)' : ' nomes)') + '</span>');
+    if (t.desc > 0.5) ins.push('<span class="chip warn">Descontos no sistema: ' + R0(t.desc) + ' (' + pct(t.bruto ? t.desc / t.bruto : 0) + ' do valor de tabela)</span>');
+    if (X.sem.length) ins.push('<span class="chip warn">' + X.sem.length + (X.sem.length === 1 ? ' nome sem ficha' : ' nomes sem ficha') + ' na precificação: sem CMV</span>');
+    if (nao.meses.length) ins.push('<span class="chip warn">' + listaMeses(nao.meses.map(function (k) { return +k.slice(5) - 1; })) + ' sem procedimentos importados: ' + R0(nao.mc) + ' de margem sem procedimento</span>');
+    else if (Math.abs(nao.cmv) > 0.5) ins.push('<span class="chip warn">' + R0(nao.cmv) + ' de CMV da DRE fora das fichas técnicas</span>');
     html += '<div class="row">' + ins.join('') + '</div>';
+    if (soP.length) html += '<p class="note">' + listaMeses(soP) + (soP.length === 1 ? ' tem' : ' têm') + ' procedimentos importados, mas ainda não tem realizado na DRE; entra aqui quando o realizado for importado.</p>';
+    var tlq = t.liq; if (Math.abs(tlq - (D.rb - nao.rec)) > Math.max(1, 0.01 * D.rb)) html += '<p class="note">No sistema da clínica os atendimentos somam ' + R0(tlq) + '; a receita bruta da DRE nos mesmos meses é ' + R0(D.rb - nao.rec) + ' (diferença de data entre atendimento e recebimento). Cada procedimento recebe a receita da DRE na proporção do que representou no sistema.</p>';
     // ranking
     var lista = U.rk === 'piores' ? rows.slice().sort(function (x, y) { return x.mc - y.mc; }) : rows, n = U.top === 'todos' ? lista.length : +U.top;
     var itR = lista.slice(0, n).map(function (r) { return { rank: r.rank, lbl: nomeLimpo(r.n, 44), v: r.mc, dir: t.mc > 0 ? pct(r.part) : '', tip: tipMP(r) }; });
-    html += '<div class="card"><header><div><h2>Ranking de margem de contribuição por procedimento</h2><p>Quanto cada procedimento deixou para pagar os custos fixos em ' + esc(perLabel()) + ' · valor e participação na margem total</p></div>' +
+    html += '<div class="card"><header><div><h2>Ranking de margem de contribuição por procedimento</h2><p>Parte da margem de contribuição da DRE de ' + esc(perLabel()) + ' que veio de cada procedimento</p></div>' +
       '<div class="row">' + seg('mprk', [['maiores', 'Maiores'], ['piores', 'Menores']], U.rk) + sel('mp-top', [['10', 'Top 10'], ['15', 'Top 15'], ['25', 'Top 25'], ['todos', 'Todos']], U.top, 'data-in="mptop" aria-label="Quantidade"') + '</div></header>' +
       barrasH(itR, 'Ranking de margem de contribuição por procedimento') + '</div>';
-    // cascata + linhas
     var Lg = PR.porLinha(rows).map(function (g) { return { lbl: grupoNome(g.g), v: g.mc, dir: t.mc > 0 ? pct(g.mc / t.mc) : '', tip: grupoNome(g.g) + '\n' + g.k + ' procedimentos · ' + f0(g.q) + ' atendimentos\nReceita ' + R0(g.rec) + '\nMargem ' + R0(g.mc) + ' (' + pct(g.rec ? g.mc / g.rec : 0) + ')' }; });
-    html += '<div class="grid g2"><div class="card"><header><div><h2>Da receita ao resultado</h2><p>Receita dos procedimentos menos os custos de cada atendimento' + (X.temF ? ' e os custos fixos do realizado' : '') + '</p></div></header>' + mpCascata(t, X.F, X.temF, hon) +
-      (X.D ? '<p class="note">Na DRE do período a receita foi ' + R0(X.D.rb) + ' e o EBITDA ' + R0(X.D.ebitda) + '. A diferença vem da data (produção × recebimento)' + (hon ? ' e do honorário médico, que na DRE sai como retirada' : '') + '. O CMV da DRE usa o mesmo consumo pela ficha técnica.</p>' : '') + '</div>' +
+    html += '<div class="grid g2"><div class="card"><header><div><h2>DRE do período</h2><p>Da receita bruta ao resultado, com os mesmos números da aba Orçado × realizado</p></div></header>' + mpCascata(D) + '</div>' +
       '<div class="card"><header><div><h2>Margem por linha de serviço</h2><p>Soma da margem dos procedimentos de cada linha</p></div></header>' + barrasH(Lg, 'Margem por linha de serviço', { W: 520, L: 175, Rm: 120 }) + '</div></div>';
     html += mpMensal(a);
     // tabela
@@ -776,26 +765,28 @@ export function iniciarApp(rootEl, ctx) {
     lt.sort(function (x, y) { var A = key === 'n' ? nomeLimpo(x.n) : key === 'g' ? grupoNome(x.g) : x[key], B2 = key === 'n' ? nomeLimpo(y.n) : key === 'g' ? grupoNome(y.g) : y[key]; return (typeof A === 'string' ? A.localeCompare(B2, 'pt-BR') : A - B2) * dir; });
     function th(k, nm, cls) { return '<th class="' + (cls || '') + '"><button class="sort" data-act="mpsort" data-k="' + k + '">' + nm + (key === k ? (dir > 0 ? ' ↑' : ' ↓') : '') + '</button></th>'; }
     var body = lt.map(function (r) {
-      var outro = PR.chave(r.n) !== PR.chave(r.proc);
-      return '<tr><td class="n muted">' + r.rank + '</td><td class="nm"><span class="clip">' + esc(nomeLimpo(r.n)) + '</span>' + (outro ? '<small class="muted mp-sub" title="' + esc(r.proc) + '">precificação: ' + esc(nomeLimpo(r.proc, 60)) + '</small>' : '') + '</td><td class="muted nowrap">' + esc(grupoNome(r.g)) + '</td>' +
-        '<td class="n">' + f0(r.q) + '</td><td class="n">' + f0(r.rec) + '</td><td class="n muted">' + (r.bruto > 0 && r.desc > 0.5 ? pct(r.desc / r.bruto) : '—') + '</td><td class="n">' + f2(r.ticket) + '</td><td class="n muted">' + (r.tabela ? f2(r.tabela) : '—') + '</td>' +
-        '<td class="n neg">' + f0(-(r.imp + r.hon + r.cmv + r.dir)) + '</td><td class="n ' + (r.mc < 0 ? 'neg' : '') + '"><b>' + f0(r.mc) + '</b></td><td class="n">' + f2(r.mcu) + '</td><td class="n ' + (r.mcp < 0 ? 'neg' : '') + '">' + (r.rec ? pct(r.mcp) : '—') + '</td><td class="n">' + (t.mc > 0 ? pct(r.part) : '—') + '</td></tr>';
+      var outro = !r.sem && PR.chave(r.n) !== PR.chave(r.proc);
+      return '<tr><td class="n muted">' + r.rank + '</td><td class="nm"><span class="clip">' + esc(nomeLimpo(r.n)) + '</span>' + (r.sem ? '<small class="mp-sub"><span class="chip warn">sem ficha</span></small>' : outro ? '<small class="muted mp-sub" title="' + esc(r.proc) + '">precificação: ' + esc(nomeLimpo(r.proc, 60)) + '</small>' : '') + '</td><td class="muted nowrap">' + esc(grupoNome(r.g)) + '</td>' +
+        '<td class="n">' + f0(r.q) + '</td><td class="n">' + f0(r.rec) + '</td><td class="n neg">' + f0(-r.ded) + '</td><td class="n neg">' + f0(-r.cmv) + '</td><td class="n neg">' + f0(-r.csv) + '</td>' +
+        '<td class="n ' + (r.mc < 0 ? 'neg' : '') + '"><b>' + f0(r.mc) + '</b></td><td class="n">' + f2(r.mcu) + '</td><td class="n ' + (r.mcp < 0 ? 'neg' : '') + '">' + (r.rec ? pct(r.mcp) : '—') + '</td><td class="n">' + (t.mc > 0 ? pct(r.part) : '—') + '</td></tr>';
     }).join('');
-    html += '<div class="card"><header><div><h2>Todos os procedimentos realizados</h2><p>Receita líquida do sistema da clínica · custos variáveis = impostos e taxas' + (hon ? ', honorário' : '') + ' e insumos da ficha técnica</p></div>' +
+    function linhaTot(nm, rec, ded, cmv, csv, mc, cls) { return '<tr class="tot' + (cls ? ' ' + cls : '') + '"><td></td><td>' + nm + '</td><td></td><td></td><td class="n">' + f0(rec) + '</td><td class="n neg">' + f0(-ded) + '</td><td class="n neg">' + f0(-cmv) + '</td><td class="n neg">' + f0(-csv) + '</td><td class="n"><b>' + f0(mc) + '</b></td><td></td><td class="n">' + (rec ? pct(mc / rec) : '') + '</td><td></td></tr>'; }
+    var foot = linhaTot('Procedimentos', t.rec, t.ded, t.cmv, t.csv, t.mc) +
+      (nao.meses.length || Math.abs(nao.cmv) > 0.5 ? linhaTot('Sem procedimento' + (nao.meses.length ? ' (' + listaMeses(nao.meses.map(function (k) { return +k.slice(5) - 1; })) + ')' : ' (CMV fora das fichas)'), nao.rec, nao.ded, nao.cmv, nao.csv, nao.mc) : '') +
+      linhaTot('DRE · margem de contribuição', D.rb, D.ded, D.cmv, D.csv, D.mc, 'dre');
+    html += '<div class="card"><header><div><h2>Todos os procedimentos realizados</h2><p>Receita, deduções e CSV da DRE distribuídos por procedimento · CMV pelo consumo da ficha técnica</p></div>' +
       '<input class="inp" id="mp-q" data-in="mpq" placeholder="Buscar procedimento" value="' + esc(U.q || '') + '" style="width:220px"></header>' +
-      '<div class="tw max" data-keep="mp"><table class="t"><thead><tr>' + th('rank', '#', 'n') + th('n', 'Procedimento') + th('g', 'Linha') + th('q', 'Qtd', 'n') + th('rec', 'Receita', 'n') + '<th class="n">Desc.</th>' + th('ticket', 'Ticket médio', 'n') + '<th class="n">Tabela PIX</th>' +
-      '<th class="n">Custos variáveis</th>' + th('mc', 'Margem', 'n') + th('mcu', 'Margem/atend.', 'n') + th('mcp', 'Margem %', 'n') + th('part', 'Part.', 'n') + '</tr></thead><tbody>' + (body || '<tr><td colspan="13" class="muted">Nenhum procedimento encontrado.</td></tr>') + '</tbody>' +
-      '<tfoot><tr class="tot"><td></td><td>Total</td><td></td><td class="n">' + f0(t.q) + '</td><td class="n">' + f0(t.rec) + '</td><td class="n muted">' + (t.bruto ? pct(t.desc / t.bruto) : '') + '</td><td></td><td></td><td class="n neg">' + f0(-(t.imp + t.hon + t.cmv + t.dir)) + '</td><td class="n"><b>' + f0(t.mc) + '</b></td><td></td><td class="n">' + pct(t.rec ? t.mc / t.rec : 0) + '</td><td class="n">100%</td></tr></tfoot></table></div>' +
-      '<p class="note">Receita do relatório de produção (valor líquido de descontos). Impostos, taxa de cartão e honorário seguem o modelo da precificação; insumos e estrutura vêm da ficha técnica de cada procedimento. Custos fixos: linhas marcadas como fixas no Simulador.</p></div>';
-    // correspondência
+      '<div class="tw max" data-keep="mp"><table class="t"><thead><tr>' + th('rank', '#', 'n') + th('n', 'Procedimento') + th('g', 'Linha') + th('q', 'Qtd', 'n') + th('rec', 'Receita', 'n') + th('ded', 'Deduções', 'n') + th('cmv', 'CMV', 'n') + th('csv', 'CSV', 'n') +
+      th('mc', 'Margem', 'n') + th('mcu', 'Margem/atend.', 'n') + th('mcp', 'Margem %', 'n') + th('part', 'Part.', 'n') + '</tr></thead><tbody>' + (body || '<tr><td colspan="12" class="muted">Nenhum procedimento encontrado.</td></tr>') + '</tbody>' +
+      '<tfoot>' + foot + '</tfoot></table></div></div>';
     html += mpDepara(X, podeImp);
     return html;
   }
   function mpDepara(X, podeImp) {
-    var M = X.M, sem = M.sem;
-    var cab = '<div class="card"><header><div><h2>Correspondência com a precificação</h2><p>' + (sem.length ? sem.length + (sem.length === 1 ? ' nome do sistema da clínica está' : ' nomes do sistema da clínica estão') + ' sem procedimento na precificação e ficam fora da margem' : 'Todos os procedimentos realizados no período têm ficha na precificação') + '</p></div>' +
+    var sem = X.sem;
+    var cab = '<div class="card"><header><div><h2>Correspondência com a precificação</h2><p>' + (sem.length ? sem.length + (sem.length === 1 ? ' nome do sistema da clínica está' : ' nomes do sistema da clínica estão') + ' sem procedimento na precificação: recebem receita e deduções, mas ficam sem CMV' : 'Todos os procedimentos realizados no período têm ficha na precificação') + '</p></div>' +
       (podeImp ? '<button class="btn" data-act="mpdp">' + (S.ui.mp.dp ? 'Fechar' : 'Revisar correspondência') + '</button>' : '') + '</header>';
-    var semHtml = sem.length ? '<div class="tw"><table class="t"><thead><tr><th>Nome no sistema</th><th class="n">Qtd</th><th class="n">Receita</th></tr></thead><tbody>' + sem.map(function (x) { return '<tr><td>' + esc(nomeLimpo(x.n)) + '</td><td class="n">' + f0(x.q) + '</td><td class="n">' + f0(x.liq) + '</td></tr>'; }).join('') + '</tbody></table></div>' : '';
+    var semHtml = sem.length ? '<div class="tw"><table class="t"><thead><tr><th>Nome no sistema</th><th class="n">Qtd</th><th class="n">Valor no sistema</th></tr></thead><tbody>' + sem.map(function (x) { return '<tr><td>' + esc(nomeLimpo(x.n)) + '</td><td class="n">' + f0(x.q) + '</td><td class="n">' + f0(x.liq) + '</td></tr>'; }).join('') + '</tbody></table></div>' : '';
     if (!podeImp || !S.ui.mp.dp) return cab + semHtml + '</div>';
     var ops = [['', '— sem correspondência —']].concat((S.procs || []).slice().sort(function (a, b) { return a.n.localeCompare(b.n, 'pt-BR'); }).map(function (p) { return [p.id, nomeLimpo(p.n, 80) + ' · ' + p.o]; }));
     var COMO_ = { igual: ['mesmo nome', 'good'], auto: ['sugerido', 'info'], manual: ['definido pela TBW', 'info'], sem: ['sem ficha', 'warn'] };
@@ -804,7 +795,7 @@ export function iniciarApp(rootEl, ctx) {
       var mp = X.mapa[x.n], c = COMO_[mp.como] || COMO_.sem;
       return '<tr><td>' + esc(nomeLimpo(x.n)) + '<br><small class="muted">' + f0(x.q) + ' atend. · ' + R0(x.liq) + '</small></td><td>' + sel('mpdp-' + i, ops, mp.id || '', 'data-in="mpmap" data-n="' + esc(x.n) + '" style="max-width:420px"') + '</td><td><span class="chip ' + c[1] + '">' + c[0] + '</span></td></tr>';
     }).join('');
-    return cab + '<p class="note">A sugestão automática compara os nomes (mesoterapia conta como eletroporação, que é o nome novo na precificação). O que for escolhido aqui fica salvo e vale para todos os meses.</p>' +
+    return cab + '<p class="note">A sugestão automática compara os nomes (mesoterapia conta como eletroporação, que é o nome novo na precificação). O que for escolhido aqui fica salvo, vale para todos os meses e muda também o CMV da DRE.</p>' +
       '<div class="tw max" data-keep="mpdp"><table class="t"><thead><tr><th>Nome no sistema da clínica</th><th>Procedimento na precificação</th><th></th></tr></thead><tbody>' + rows + '</tbody></table></div></div>';
   }
   function salvaMapa(nome, id) {
@@ -813,13 +804,14 @@ export function iniciarApp(rootEl, ctx) {
     S.prod.depara = d; save('producao/depara', function () { return S.prod.depara; }, 300); touch(); render();
   }
   function expMP() {
-    var a = ano(), ms = idxs().filter(function (m) { return prodDoc(a, m); }); if (!ms.length) return;
-    var X = dadosMP(a, ms), M = X.M;
-    var aoa = [['#', 'Nome no sistema', 'Procedimento na precificação', 'Linha', 'Qtd', 'Valor de tabela (bruto)', 'Desconto', 'Receita líquida', 'Impostos e taxas', 'Honorário', 'Insumos (CMV)', 'Estrutura e exames', 'Margem', 'Margem por atendimento', 'Margem %', 'Participação na margem']].concat(M.rows.map(function (r) {
-      return [r.rank, nomeLimpo(r.n), r.proc, grupoNome(r.g), r.q, rnd2(r.bruto), rnd2(r.desc), rnd2(r.rec), rnd2(r.imp), rnd2(r.hon), rnd2(r.cmv), rnd2(r.dir), rnd2(r.mc), rnd2(r.mcu), Math.round(r.mcp * 10000) / 10000, Math.round(r.part * 10000) / 10000];
+    var a = ano(), ms = mesesDRE(a, idxs()); if (!ms.filter(function (m) { return prodDoc(a, m); }).length) return;
+    var X = dadosMP(a, ms), D = X.D, t = X.tot, nao = X.nao;
+    var aoa = [['#', 'Nome no sistema', 'Procedimento na precificação', 'Linha', 'Qtd', 'Valor no sistema (líquido)', 'Receita (DRE)', 'Deduções', 'CMV (consumo)', 'CSV', 'Margem', 'Margem por atendimento', 'Margem %', 'Participação na margem']].concat(X.rows.map(function (r) {
+      return [r.rank, nomeLimpo(r.n), r.sem ? '(sem ficha)' : r.proc, grupoNome(r.g), r.q, rnd2(r.liq), rnd2(r.rec), rnd2(r.ded), rnd2(r.cmv), rnd2(r.csv), rnd2(r.mc), rnd2(r.mcu), Math.round(r.mcp * 10000) / 10000, Math.round(r.part * 10000) / 10000];
     }));
-    var sem = [['Nome no sistema', 'Qtd', 'Receita líquida']].concat(M.sem.map(function (x) { return [nomeLimpo(x.n), x.q, rnd2(x.liq)]; }));
-    exportar('Margem_por_procedimento_' + perLabel().replace(/[^\wÀ-ú]+/g, '_') + '.xlsx', [{ name: 'Margem por procedimento', aoa: aoa, cols: [{ wch: 5 }, { wch: 50 }, { wch: 50 }, { wch: 24 }] }, { name: 'Sem correspondência', aoa: sem, cols: [{ wch: 50 }] }]);
+    var fech = [['Fechamento com a DRE', 'Receita bruta', 'Deduções', 'CMV', 'CSV', 'Margem de contribuição'], ['Procedimentos', rnd2(t.rec), rnd2(t.ded), rnd2(t.cmv), rnd2(t.csv), rnd2(t.mc)], ['Sem procedimento', rnd2(nao.rec), rnd2(nao.ded), rnd2(nao.cmv), rnd2(nao.csv), rnd2(nao.mc)], ['DRE', rnd2(D.rb), rnd2(D.ded), rnd2(D.cmv), rnd2(D.csv), rnd2(D.mc)],
+      [], ['Despesas operacionais', rnd2(D.dop)], ['EBITDA', rnd2(D.ebitda)], ['Resultado líquido', rnd2(D.res)]];
+    exportar('Margem_por_procedimento_' + perLabel().replace(/[^\wÀ-ú]+/g, '_') + '.xlsx', [{ name: 'Margem por procedimento', aoa: aoa, cols: [{ wch: 5 }, { wch: 50 }, { wch: 50 }, { wch: 24 }] }, { name: 'Fechamento com a DRE', aoa: fech, cols: [{ wch: 28 }] }]);
   }
 
   /* ---------- Importação do relatório de procedimentos realizados ---------- */
@@ -1782,7 +1774,6 @@ export function iniciarApp(rootEl, ctx) {
       else importarProd();
     },
     'exp-mproc': expMP,
-    mphon: function (b) { S.ui.mp.hon = b.dataset.v === '1'; render(); },
     mprk: function (b) { S.ui.mp.rk = b.dataset.v; render(); },
     mpdp: function () { S.ui.mp.dp = !S.ui.mp.dp; render(); },
     mpsort: function (b) { var k = b.dataset.k, U = S.ui.mp; if (U.sort === k) U.dir = -U.dir; else { U.sort = k; U.dir = /^(n|g|rank)$/.test(k) ? 1 : -1; } render(); },

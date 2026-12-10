@@ -87,5 +87,22 @@ ok('tempo de cadeira não é CMV', !C.det.cmv_med['Tempo de cadeira'] && perto(C
 ok('detalhe por procedimento', perto(C.det.cmv_imp.Implante, 120) && perto(C.det.cmv_med['Tirzepatida 2,5 mg'], 300), C.det);
 ok('sem ficha contado à parte', C.semFicha === 1 && C.semRec === 90, C);
 
+// ---------- margem amarrada à DRE ----------
+const prodA = { itens: { 'Tirzepatida 2,5 mg': { q: 10, liq: 3000 }, '*Implante*': { q: 2, liq: 0 }, 'Sem ficha X': { q: 1, liq: 1000 } } };
+const dreA = { rb_sor: 5000, ded_imp: 500, cmv_med: 300, cmv_mat: 10, cmv_imp: 80, csv_cad: 400, do_ocu: 1000 }; // CMV = consumo (300 + 10 + 80)
+const dreB = { rb_sor: 2000, ded_imp: 200, cmv_med: 150, csv_cad: 100, do_ocu: 1000 }; // mês sem produção
+const MD = PR.margensDRE([{ k: '2026-01', prod: prodA, dre: dreA }, { k: '2026-02', prod: null, dre: dreB }], procs2, ins2, null);
+const somaMC = MD.rows.reduce((s, r) => s + r.mc, 0) + MD.nao.mc;
+ok('fecha com a margem de contribuição da DRE', perto(somaMC, MD.D.mc), { somaMC, mc: MD.D.mc });
+ok('receita distribuída pelo peso no sistema', perto(MD.rows.find((r) => r.n === 'Tirzepatida 2,5 mg').rec, 3750), MD.rows);
+ok('deduções na mesma proporção', perto(MD.rows.find((r) => r.n === 'Tirzepatida 2,5 mg').ded, 375));
+ok('CMV pelo consumo do procedimento', perto(MD.rows.find((r) => r.n === 'Tirzepatida 2,5 mg').cmv, 310) && perto(MD.rows.find((r) => r.n === '*Implante*').cmv, 80));
+ok('mês sem produção fica sem procedimento', MD.nao.meses.join() === '2026-02' && perto(MD.nao.mc, 2000 - 200 - 150 - 100), MD.nao);
+ok('sem ficha recebe receita e não tem CMV', MD.sem.length === 1 && perto(MD.sem[0].rec, 1250) && MD.sem[0].cmv === 0, MD.sem);
+const MD2 = PR.margensDRE([{ k: '2026-01', prod: prodA, dre: Object.assign({}, dreA, { cmv_med: 1300 }) }], procs2, ins2, null);
+ok('CMV da DRE acima do consumo vai para sem procedimento', perto(MD2.nao.cmv, 1000) && perto(MD2.rows.reduce((s, r) => s + r.mc, 0) + MD2.nao.mc, MD2.D.mc), MD2.nao);
+const MD3 = PR.margensDRE([{ k: '2026-01', prod: prodA, dre: Object.assign({}, dreA, { csv_hon: 600 }) }], procs2, ins2, null);
+ok('honorário da DRE pelo % de honorário da precificação', perto(MD3.rows.find((r) => r.n === 'Tirzepatida 2,5 mg').csv, 400 * 0.75 + 600) && perto(MD3.rows.reduce((s, r) => s + r.mc, 0) + MD3.nao.mc, MD3.D.mc), MD3.rows);
+
 if (falhas) { console.error(falhas + ' teste(s) falharam'); process.exit(1); }
 console.log('produção: todos os testes passaram');

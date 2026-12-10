@@ -182,3 +182,41 @@ export function consumoMes(doc, depara, procs, insumos) {
   LINHAS_CMV.forEach((k) => { dre[k] = r2(dre[k]); Object.keys(det[k]).forEach((n) => { det[k][n] = r2(det[k][n]); }); });
   return { dre, det, semFicha, semRec: r2(semRec) };
 }
+
+/* ---------- Margem por procedimento amarrada à DRE ----------
+   meses: [{ k, prod: documento producao/AAAA-MM ou null, dre: folhas da DRE do mês (CMV pelo consumo) }]
+   Por procedimento: receita da DRE pelo peso dele no valor líquido do sistema da clínica no mês; deduções e CSV na mesma
+   proporção (honorários médicos da DRE, se houver, pelo peso receita × % de honorário da precificação); CMV pelo consumo
+   da ficha técnica. Meses sem produção e diferenças de CMV ficam em "sem procedimento".
+   Soma dos procedimentos + sem procedimento = margem de contribuição da DRE. */
+export function margensDRE(meses, procs, insumos, depara) {
+  const pm = T.procMapOf(procs), im = T.insMapOf(insumos), por = {}, Dl = {};
+  const nao = { rec: 0, ded: 0, cmv: 0, csv: 0, mc: 0, meses: [] };
+  (meses || []).forEach((M) => {
+    const dre = M.dre || {}, F = T.fechaDRE(dre);
+    Object.keys(dre).forEach((id) => { Dl[id] = (Dl[id] || 0) + (+dre[id] || 0); });
+    const its = M.prod ? somaItens([M.prod]) : [], tl = its.reduce((s, x) => s + Math.max(0, +x.liq || 0), 0);
+    if (!its.length || tl <= 0) { nao.rec += F.rb; nao.ded += F.ded; nao.cmv += F.cmv; nao.csv += F.csv; nao.mc += F.mc; nao.meses.push(M.k); return; }
+    const mapa = resolve(its.map((x) => x.n), depara, procs), hon = +dre.csv_hon || 0, csvRest = F.csv - hon;
+    const pr = its.map((x) => (mapa[x.n].id ? pm[mapa[x.n].id] : null));
+    const wh = its.map((x, i) => Math.max(0, +x.liq || 0) * (pr[i] ? +pr[i].h || 0 : 0)), th = wh.reduce((a, b) => a + b, 0);
+    let cmvSoma = 0;
+    its.forEach((x, i) => {
+      const p = pr[i], sh = Math.max(0, +x.liq || 0) / tl;
+      let cmv = 0;
+      if (p) (p.r || []).forEach((r) => { const ins = im[r[0]], cat = ins && T.CATS[ins.cat]; if (cat && /^cmv_/.test(cat.dre)) cmv += (+r[1] || 0) * (+ins.c || 0) * (+x.q || 0); });
+      cmvSoma += cmv;
+      const o = por[x.n] || (por[x.n] = { n: x.n, id: p ? p.id : '', proc: p ? p.n : '', g: p ? p.g : 'out', tabela: p ? +p.pr || 0 : 0, sem: !p, q: 0, liq: 0, bruto: 0, desc: 0, rec: 0, ded: 0, cmv: 0, csv: 0 });
+      o.q += +x.q || 0; o.liq += +x.liq || 0; o.bruto += +x.bruto || 0; o.desc += +x.desc || 0;
+      o.rec += F.rb * sh; o.ded += F.ded * sh; o.cmv += cmv; o.csv += csvRest * sh + (th > 0 ? hon * wh[i] / th : hon * sh);
+    });
+    const dif = F.cmv - cmvSoma; // CMV da DRE que não veio do consumo da ficha (ex.: mês pela compra)
+    if (Math.abs(dif) > 0.005) { nao.cmv += dif; nao.mc -= dif; }
+  });
+  const rows = Object.values(por).map((o) => { o.mc = o.rec - o.ded - o.cmv - o.csv; o.mcu = o.q ? o.mc / o.q : 0; o.mcp = o.rec ? o.mc / o.rec : 0; o.ticket = o.q ? o.liq / o.q : 0; return o; }).sort((a, b) => b.mc - a.mc);
+  const tot = { q: 0, liq: 0, bruto: 0, desc: 0, rec: 0, ded: 0, cmv: 0, csv: 0, mc: 0 };
+  rows.forEach((r) => { Object.keys(tot).forEach((f) => { tot[f] += r[f]; }); });
+  let ac = 0; const pos = rows.reduce((s, r) => s + Math.max(0, r.mc), 0);
+  rows.forEach((r, i) => { r.rank = i + 1; r.part = tot.mc ? r.mc / tot.mc : 0; ac += Math.max(0, r.mc); r.acum = pos ? ac / pos : 0; });
+  return { rows, tot, nao, D: T.fechaDRE(Dl), sem: rows.filter((r) => r.sem) };
+}

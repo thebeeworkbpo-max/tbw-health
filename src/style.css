@@ -346,3 +346,4 @@ table.t tfoot tr.tot td { font-weight: 700; border-top: 1px solid var(--line); }
 .mp-sub { display: block; max-width: 360px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; font-size: 11.5px; }
 table.t td .av-p { display: block; font-size: 10.5px; line-height: 1.2; color: var(--muted); font-weight: 400; }
 table.t td.pos .av-p, table.t td.neg .av-p { color: inherit; opacity: 0.8; }
+table.t tfoot tr.tot.dre td { background: var(--soft); }
