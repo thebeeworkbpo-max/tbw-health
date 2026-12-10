@@ -3,6 +3,7 @@ import { lerPlanilha, classificaProcedimento } from './planilha.js';
 import * as CX from './conexoes.js';
 import * as SIM from './simulador.js';
 import * as PR from './producao.js';
+import * as CH from './custohora.js';
 
 export function iniciarApp(rootEl, ctx) {
   'use strict';
@@ -39,17 +40,17 @@ export function iniciarApp(rootEl, ctx) {
   /* ================= Estado ================= */
   var S = {
     db: null, user: null, dl: null, uid: null, canWrite: true, ready: false, noDb: false, slow: false,
-    cfg: null, insumos: null, procs: null, orcs: {}, real: {}, depara: {}, erpcfg: {}, banco: {}, cartao: {}, prod: {}, ofin: null, simDoc: null,
+    cfg: null, insumos: null, procs: null, orcs: {}, real: {}, depara: {}, erpcfg: {}, banco: {}, cartao: {}, prod: {}, ofin: null, simDoc: null, estDoc: null,
     got: {}, ver: 0, saving: 0, lastSave: null,
     ui: {
       view: 'visao', ano: null, mes: null, per: 'ytd',
       prec: { q: '', g: '', st: '', forma: 'pix', sort: 'o', dir: 1 },
       ins: { q: '', cat: '' }, sel: null, meta: null,
       dreView: 'cmp', dreBase: 'real', dreFmt: 'ambos', dfcView: 'cmp', dfcBase: 'real', open: {},
-      imp: null, impB: null, impC: null, conc: { mes: null, q: '', conta: '' }, of: { cfg: null, busy: false }, sim: { local: {}, proc: null, dur: 60 }, mp: { rk: 'maiores', top: '15', q: '', sort: 'mc', dir: -1, dp: false }, impP: null, orcCresc: 5, modal: null, toast: null, pend: false
+      imp: null, impB: null, impC: null, conc: { mes: null, q: '', conta: '' }, of: { cfg: null, busy: false }, sim: { local: {}, proc: null, dur: 60 }, mp: { rk: 'maiores', top: '15', q: '', sort: 'mc', dir: -1, dp: false }, ch: { aba: 'geral', rk: 'melhores', top: '15', q: '', g: '', rc: '', so: '', sort: 'mcHora', dir: -1, forma: 'pix', base: null, tq: '', tso: '' }, impP: null, orcCresc: 5, modal: null, toast: null, pend: false
     }
   };
-  var REQ = ['config/geral', 'base/insumos', 'base/procedimentos', 'orcamento', 'realizado', 'erp/depara', 'erp/config', 'banco', 'cartao', 'conexoes/openfinance', 'simulador/config', 'producao'];
+  var REQ = ['config/geral', 'base/insumos', 'base/procedimentos', 'orcamento', 'realizado', 'erp/depara', 'erp/config', 'banco', 'cartao', 'conexoes/openfinance', 'simulador/config', 'producao', 'estrutura/config'];
   var COLS = { orcamento: 'orcs', realizado: 'real', banco: 'banco', cartao: 'cartao', producao: 'prod' };
 
   function cfg() { var c = S.cfg || {}; return { t: c.t != null ? +c.t : 0.14, c: c.c != null ? +c.c : 0.06, modo: c.modo || 'planilha', fc: c.fc > 0 ? +c.fc : null, meta: c.meta != null ? +c.meta : 0.35, clinica: c.clinica || (ctx.clinica ? ctx.clinica.nome : 'TBW Health'), ano: c.ano, origem: c.origem }; }
@@ -188,6 +189,7 @@ export function iniciarApp(rootEl, ctx) {
     subCol('producao', function (docs) { S.prod = docs; });
     subDoc('conexoes/openfinance', function (d) { S.ofin = d; });
     subDoc('simulador/config', function (d) { if (!W.timers['simulador/config']) S.simDoc = d; });
+    subDoc('estrutura/config', function (d) { if (!W.timers['estrutura/config']) S.estDoc = d; });
   }
   function subDoc(path, apply) {
     S.db.doc(path).onSnapshot(function (snap) {
@@ -220,6 +222,7 @@ export function iniciarApp(rootEl, ctx) {
     { id: 'dfc', n: 'Fluxo de caixa', ic: '<path d="M3 15c3-6 6 6 9 0s6-6 9 0"/><path d="M3 9h4M17 9h4"/>' },
     { id: 'orcamento', n: 'Planejamento', ic: '<rect x="3" y="5" width="18" height="16" rx="2"/><path d="M3 10h18M8 3v4M16 3v4"/>' },
     { id: 'sim', n: 'Simulador', ic: '<rect x="5" y="3" width="14" height="18" rx="2"/><path d="M8 7h8M8 11h2M12 11h2M16 11h0M8 15h2M12 15h2M8 18h2M12 18h4"/>' },
+    { id: 'custohora', n: 'Custo-hora', ic: '<circle cx="12" cy="12" r="9"/><path d="M12 7v5l3.5 2"/>' },
     { id: 'precificacao', n: 'Precificação', sec: 'Custos', ic: '<path d="M3 12V4h8l10 10-8 8L3 12z"/><circle cx="7.5" cy="8.5" r="1.5"/>' },
     { id: 'insumos', n: 'Insumos CMV · CSV', ic: '<path d="M9 3h6M10 3v6l-5 9a2 2 0 0 0 2 3h10a2 2 0 0 0 2-3l-5-9V3"/>' },
     { id: 'erp', n: 'Conexões', sec: 'Dados', ic: '<path d="M8 7V3M16 7V3M6 7h12v4a6 6 0 0 1-12 0V7zM12 17v4"/>' },
@@ -228,7 +231,7 @@ export function iniciarApp(rootEl, ctx) {
     { id: 'admin', n: 'Administração', sec: 'TBW', ic: '<circle cx="12" cy="8" r="3.5"/><path d="M5 20c1-4 4-6 7-6s6 2 7 6"/>' }
   ];
   /* Visão do cliente: o dono da clínica vê resultados e preços, sem as telas internas da TBW (conexões, conciliação, premissas, insumos, administração). */
-  var CLIENTE_VIEWS = ['visao', 'dre', 'dfc', 'orcamento', 'sim', 'precificacao'];
+  var CLIENTE_VIEWS = ['visao', 'dre', 'dfc', 'orcamento', 'sim', 'custohora', 'precificacao'];
   function visaoCliente() { return ctx.papel === 'cliente' || !!S.ui.comoCliente; }
   function podeVer(id) { if (id === 'admin') return !!ctx.isAdmin && !visaoCliente(); return !visaoCliente() || CLIENTE_VIEWS.indexOf(id) >= 0; }
   function route() {
@@ -327,6 +330,7 @@ export function iniciarApp(rootEl, ctx) {
       case 'erp': return vErp();
       case 'conc': return vConc();
       case 'sim': return vSim();
+      case 'custohora': return vCustoHora();
       case 'premissas': return vPrem();
       default: return vVisao();
     }
@@ -424,7 +428,11 @@ export function iniciarApp(rootEl, ctx) {
       '<label class="f">Honorário médico (% do preço)<input class="inp n" id="pp-h" data-in="ph" value="' + esc(nf1.format(p.h * 100)) + '"' + dis() + '></label>' +
       '<label class="f">Custo extra (R$)<input class="inp n" id="pp-x" data-in="px" value="' + esc(inNum(p.x, 1)) + '"' + dis() + '></label>' +
       '<label class="f">Linha de receita' + sel('pp-g', T.GRUPOS.map(function (g) { return [g.id, g.n]; }), p.g, 'data-in="pg2"' + dis()) + '</label>' +
-      '</div></div>' +
+      '</div><div class="fields ch-fields">' +
+      '<label class="f">Tempo de sala (min)<input class="inp n" id="pp-ts" data-in="chts" data-id="' + p.id + '" value="' + (+p.ts > 0 ? p.ts : '') + '" placeholder="sem tempo"' + dis() + '></label>' +
+      '<label class="f">Tempo do médico (min)<input class="inp n" id="pp-tm" data-in="chtm" data-id="' + p.id + '" value="' + (+p.tm > 0 ? p.tm : '') + '" placeholder="igual ao da sala"' + dis() + '></label>' +
+      '<label class="f">Recurso usado' + selRecurso('pp-rc', p) + '</label>' +
+      '</div><p class="note">Tempos e recurso alimentam a tela Custo-hora: margem por hora de agenda, ocupação real e preço mínimo que paga a estrutura.</p></div>' +
       '<div class="grid g2">' + wf(u.pix, u.E, 'Venda no PIX / dinheiro') + wf(u.car, u.I, 'Venda no cartão') + '</div>' +
       '<div class="card"><header><div><h3>Ficha técnica</h3><p>Custo direto por atendimento: CMV ' + R2(u.cmv) + ' · CSV de insumos ' + R2(u.csvIns) + '</p></div></header>' +
       '<div class="tw"><table class="t"><thead><tr><th>Insumo</th><th>Classificação</th><th class="n">Qtd</th><th class="n">Custo unit.</th><th class="n">Total</th><th></th></tr></thead><tbody>' + (ficha || '<tr><td colspan="6" class="muted">Sem insumos na ficha técnica.</td></tr>') + '</tbody></table></div>' +
@@ -1511,6 +1519,7 @@ export function iniciarApp(rootEl, ctx) {
       '<label class="f">Cartão: acréscimo sobre o PIX (%)<input class="inp n" id="c-fc" data-in="cfc" placeholder="calculado" value="' + (c.fc ? esc(nf2.format((c.fc - 1) * 100)) : '') + '"' + dis() + '></label>' +
       '<label class="f">Meta de margem no PIX (%)<input class="inp n" id="c-meta" data-in="cmeta" value="' + esc(nf1.format(c.meta * 100)) + '"' + dis() + '></label>' +
       '<label class="f">Ano em foco<input class="inp n" id="c-ano" data-in="cano" value="' + esc(c.ano || ano()) + '"' + dis() + '></label></div></div>' +
+      (S.procs ? premEstrutura() : '') +
       '<div class="card"><header><div><h2>Modelo de cálculo da margem</h2><p>Escolha como impostos, taxa de cartão e honorário incidem em cada procedimento.</p></div>' + (S.canWrite ? seg('cmodo', [['planilha', 'Planilha v6'], ['revisado', 'Revisado TBW']], c.modo) : '') + '</header>' +
       '<div class="grid g2"><div class="stack"><h3>Planilha v6 (padrão)</h3><p class="note">Reproduz a planilha da clínica célula a célula. Preço no cartão = ' + (c.fc ? 'preço PIX × ' + c.fc.toLocaleString('pt-BR', { maximumFractionDigits: 4 }) + ' (acréscimo fixo)' : 'preço PIX ÷ (1 − impostos − taxa)') + '. Imposto do PIX calculado “por dentro” (preço ÷ (1 − ' + pct(c.t) + ') × ' + pct(c.t) + ', ' + pct(c.t / (1 - c.t)) + ' efetivo). Honorário calculado sobre o preço de cartão nas duas formas de pagamento.</p></div>' +
       '<div class="stack"><h3>Revisado TBW</h3><p class="note">Impostos de ' + pct(c.t) + ' e taxa de cartão de ' + pct(c.c) + ' aplicados sobre o preço efetivamente cobrado' + (c.fc ? ', com o cartão a preço PIX × ' + c.fc.toLocaleString('pt-BR', { maximumFractionDigits: 4 }) : '') + '. Honorário sobre o preço de cada forma de pagamento (PIX ou cartão). Tende a mostrar margem maior no PIX que a planilha.</p></div></div></div>' +
@@ -1524,6 +1533,295 @@ export function iniciarApp(rootEl, ctx) {
     return Promise.all([loadXLSX(), file.arrayBuffer()]).then(function (r) {
       return lerPlanilha(r[0], new Uint8Array(r[1]), file.name, { insumos: S.insumos, procs: S.procs });
     }).then(function (b) { return { ins: b.insumos, procs: b.procs, t: b.t, c: b.c, fc: b.fc, modo: b.modo, nome: b.nome, ignoradas: b.ignoradas || [] }; });
+  }
+
+  /* ================= Custo-hora ================= */
+  var GCURTO = { con: 'Consultas', sor: 'Soros e injetáveis', imp: 'Implantes', ita: 'ITA', est: 'Estética', tec: 'Tecnologias', exa: 'Exames', out: 'Outros' };
+  function pct0(v) { return ok(v) ? Math.round(v * 100) + '%' : '—'; }
+  function minTxt(v) { return v ? f0(v) + ' min' : '—'; }
+  function estCfg() { return CH.config(S.estDoc, S.simDoc, S.procs || []); }
+  function estSet(mut) {
+    if (!S.canWrite) return;
+    var c = estCfg(), d = { dias: c.dias, horas: c.horas, ocupRef: c.ocupRef, medico: Object.assign({}, c.medico), recursos: c.recursos.map(function (r) { return Object.assign({}, r, { linhas: r.linhas.slice() }); }) };
+    mut(d); S.estDoc = d; touch(); save('estrutura/config', function () { return S.estDoc; }, 300); later(true);
+  }
+  function selRecurso(id, p) {
+    var c = estCfg(), autoId = CH.recursoDe(Object.assign({}, p, { rc: null }), c), auto = c.recursos.filter(function (r) { return r.id === autoId; })[0];
+    var ops = [['', 'Automático' + (auto ? ' · ' + auto.n : '')]].concat(c.recursos.map(function (r) { return [r.id, r.n]; }));
+    return sel(id, ops, p.rc && c.recursos.some(function (r) { return r.id === p.rc; }) ? p.rc : '', 'data-in="chrc" data-id="' + p.id + '"' + dis() + ' aria-label="Recurso"');
+  }
+  function editProcId(id, fn) { var p = procMap()[id]; if (!p || !S.canWrite) return; fn(p); touch(); saveProcs(); later(true); }
+  function dadosCH() {
+    var U = S.ui.ch, key = S.ver + '|' + U.forma + '|' + U.base;
+    if (memo.chK === key) return memo.ch;
+    var sc = Object.assign({}, simCfg()); if (U.base) sc.meses = U.base;
+    var r = SIM.calcula(realAdjMap(), sc), c = estCfg();
+    var prod = r ? r.meses.map(function (k) { return S.prod[k]; }).filter(function (d) { return d && d.itens; }) : [];
+    var A = CH.calcula({ F: r ? r.F : 0, prod: prod, procs: S.procs || [], insumos: S.insumos || [], cfgPrec: cfg(), depara: S.prod.depara, c: c, forma: U.forma });
+    memo.ch = { sim: r, A: A, c: c }; memo.chK = key; return memo.ch;
+  }
+
+  function chAgenda(A) {
+    var c = A.c, sem = !A.cobertura.comTempo, out = '';
+    A.R.forEach(function (r) {
+      var h = r.horasDia || c.horas, n = Math.max(1, Math.min(4, Math.round(r.qtd) || 1)), cheio = Math.min(1, r.ocup) * h, nc = Math.max(1, Math.ceil(h));
+      for (var u = 0; u < n; u++) {
+        var cells = '';
+        for (var i = 0; i < nc; i++) {
+          var f = sem ? 0 : Math.max(0, Math.min(1, cheio - i));
+          cells += '<span class="ch-cell' + (f >= 0.999 ? ' on' : f > 0 ? ' part' : '') + '"' + (f > 0 && f < 0.999 ? ' style="--f:' + Math.round(f * 100) + '%"' : '') + '></span>';
+        }
+        var lb = u === 0 ? '<b>' + esc(r.n) + '</b><small>' + (r.qtd > 1 ? f0(r.qtd) + ' × ' : '') + nf1.format(h).replace(/,0$/, '') + ' h por dia</small>' : (u === n - 1 && r.qtd > 4 ? '<small>+ ' + f0(r.qtd - 4) + ' iguais</small>' : '');
+        var vs = u === 0 ? '<div class="ch-ag-v"><b>' + (sem ? '—' : pct0(r.ocup)) + '</b><small>ocupado</small></div><div class="ch-ag-v"><b>' + (r.horaRef != null ? R0(r.horaRef) : '—') + '</b><small>hora vendida</small></div>' : '<div></div><div></div>';
+        out += '<div class="ch-ag-row' + (u ? ' sub' : '') + '"><div class="ch-ag-lb">' + lb + '</div><div class="ch-ag-cells" style="--n:' + nc + '">' + cells + '</div>' + vs + '</div>';
+      }
+    });
+    return '<div class="ch-agenda" role="img" aria-label="Agenda média de um dia por recurso"><div class="ch-ag-head"><span>Um dia médio na agenda</span><span class="ch-leg"><i class="on"></i>hora ocupada<i></i>hora parada</span></div>' + out +
+      (sem ? '<p class="ch-ag-msg">A ocupação aparece quando os procedimentos tiverem tempo cadastrado.</p>' : '') + '</div>';
+  }
+  function chHero(X, mini) {
+    var A = X.A, c = A.c, r = X.sim, sem = !A.cobertura.comTempo;
+    if (mini) return '<section class="ch-hero mini"><div><span>Hora aberta</span><b>' + R2(A.horaAberta) + '</b></div><div><span>Ocupação real</span><b>' + (sem ? '—' : pct0(A.ocup)) + '</b></div><div><span>Ponto de equilíbrio</span><b>' + (A.eqHoras != null ? f0(A.eqHoras) + ' h/mês' : '—') + '</b></div><div><span>Margem por hora vendida</span><b>' + (A.mcHoraMedia != null ? R0(A.mcHoraMedia) : '—') + '</b></div>' +
+      A.R.map(function (x) { return '<div><span>Hora vendida · ' + esc(x.n) + '</span><b>' + R0(x.horaRef) + '</b></div>'; }).join('') + '</section>';
+    var stat = function (lb, vl, sb) { return '<div class="ch-stat"><span>' + lb + '</span><b>' + vl + '</b><small>' + sb + '</small></div>'; };
+    return '<section class="ch-hero"><div class="ch-hero-top"><div class="ch-hero-main"><p class="ch-k">Uma hora com a clínica aberta custa</p><div class="ch-big">' + R2(A.horaAberta) + '</div>' +
+      '<p class="ch-sub">' + R0(A.F) + ' de custos fixos por mês ÷ ' + f0(A.horasFunc) + ' horas de funcionamento (' + f0(c.dias) + ' dias × ' + nf1.format(c.horas).replace(/,0$/, '') + ' h). Média de ' + mesCurto(r.meses[0]) + ' a ' + mesCurto(r.meses[r.n - 1]) + ', com as marcações de fixo e variável do Simulador.</p></div>' + chAgenda(A) + '</div>' +
+      '<div class="ch-stats">' +
+      stat('Ocupação real', sem ? '—' : pct0(A.ocup), sem ? 'falta o tempo dos procedimentos' : f0(A.usoTot) + ' de ' + f0(A.capTot) + ' horas de capacidade por mês') +
+      stat('Capacidade parada custa', sem ? '—' : R0(A.ociosa), sem ? 'depende da ocupação' : 'por mês, em horas vazias') +
+      stat('Ponto de equilíbrio', A.eqHoras != null ? f0(A.eqHoras) + ' h/mês' : '—', A.eqAtendDia != null ? nf1.format(A.eqAtendDia) + ' atendimentos por dia' : 'com os tempos cadastrados') +
+      stat('Margem por hora vendida', A.mcHoraMedia != null ? R0(A.mcHoraMedia) : '—', 'média dos realizados, já sem impostos, insumos e médico') +
+      '</div></section>';
+  }
+  function chCobertura(A) {
+    var cb = A.cobertura, pp = cb.procs ? cb.comTempo / cb.procs : 0;
+    if (cb.part >= 0.95 && pp >= 0.95) return '';
+    if (visaoCliente()) return '<div class="banner info"><span><b>Em construção.</b> A TBW está levantando com a clínica o tempo de cada procedimento. ' + (cb.comTempo ? 'Por enquanto ' + f0(cb.comTempo) + ' de ' + f0(cb.procs) + ' têm tempo (' + pct0(cb.part) + ' do faturamento); os demais ainda não entram na ocupação.' : 'Quando estiverem cadastrados, a ocupação e a margem por hora aparecem aqui.') + '</span></div>';
+    var bar = function (v) { return '<div class="ch-bar thin"><span style="width:' + Math.round(Math.min(1, v) * 100) + '%"></span></div>'; };
+    return '<div class="card ch-cob"><div class="ch-cob-t"><h3>' + (cb.comTempo ? 'Faltam tempos para fechar a conta' : 'Cadastre o tempo de cada procedimento') + '</h3><p class="note">' + (cb.comTempo ? 'Procedimentos sem tempo não entram na ocupação nem no ranking por hora.' : 'O tempo de sala e o tempo do médico ligam a precificação à agenda: com eles a plataforma calcula a ocupação real, a margem por hora e o preço mínimo de cada procedimento.') + '</p></div>' +
+      '<div class="ch-cob-n"><div><b>' + f0(cb.comTempo) + ' de ' + f0(cb.procs) + '</b><span>procedimentos com tempo</span>' + bar(pp) + '</div><div><b>' + pct0(cb.part) + '</b><span>do faturamento da base coberto</span>' + bar(cb.part) + '</div></div>' +
+      '<div class="row">' + (S.canWrite ? '<button class="btn pri" data-act="chaba" data-v="tempos">Preencher tempos</button>' : '') + '<button class="btn" data-act="chtexp">Baixar planilha de tempos</button>' +
+      (S.canWrite ? '<label class="btn" for="ch-tfile">Importar planilha preenchida</label><input type="file" id="ch-tfile" accept=".xlsx,.xls,.csv" hidden data-in="tempos-file">' : '') + '</div></div>';
+  }
+
+  function chRank(rows) {
+    if (!rows.length) return '<p class="note">Nenhum procedimento com tempo cadastrado' + (dadosCH().A.nP ? ' entre os realizados da base' : '') + '.</p>';
+    var W = 980, rh = 30, L = 340, Rm = 210, H = rows.length * rh + 8, iw = W - L - Rm;
+    var lo = Math.min(0, Math.min.apply(null, rows.map(function (r) { return r.mcHora; }))), hi = Math.max(1, Math.max.apply(null, rows.map(function (r) { return Math.max(r.mcHora, r.horaRef || 0); })));
+    var x = function (v) { return L + (v - lo) / (hi - lo) * iw; }, x0 = x(0);
+    var s = rows.map(function (r, i) {
+      var yy = i * rh + 4, xv = x(r.mcHora), xa = Math.min(x0, xv), w = Math.max(2, Math.abs(xv - x0)), paga = r.horaRef != null && r.mcHora >= r.horaRef;
+      var nm = nomeLimpo(r.n, 46), tip = nomeLimpo(r.n) + '\n' + r.rcN + ' · ' + minTxt(r.ts) + ' de sala' + (r.tm !== r.ts ? ' · ' + minTxt(r.tm) + ' do médico' : '') +
+        '\nMargem por atendimento ' + R2(r.mcU) + ' → ' + R0(r.mcHora) + ' por hora\nHora vendida do recurso ' + R0(r.horaRef) + (r.qMes ? '\n' + nf1.format(r.qMes) + ' atendimentos e ' + nf1.format(r.horasMes) + ' h por mês' : '');
+      return '<text x="' + (L - 14) + '" y="' + (yy + 16) + '" text-anchor="end"><tspan class="rk">' + (i + 1) + '</tspan>   ' + esc(nm) + '</text>' +
+        '<rect class="ch-b ' + (r.mcHora < 0 ? 'neg' : paga ? 'paga' : 'fraca') + '" x="' + xa + '" y="' + (yy + 6) + '" width="' + w + '" height="14" rx="3"/>' +
+        (r.horaRef != null ? '<line class="ch-ref" x1="' + x(r.horaRef) + '" x2="' + x(r.horaRef) + '" y1="' + (yy + 2) + '" y2="' + (yy + 24) + '"/>' : '') +
+        '<text class="lbl-strong" x="' + (W - Rm + 16) + '" y="' + (yy + 16) + '">' + R0(r.mcHora) + '/h</text>' +
+        '<text x="' + (W - 4) + '" y="' + (yy + 16) + '" text-anchor="end" class="' + (paga ? 'ch-ok' : 'ch-no') + '">' + (r.mcHora < 0 ? 'perde por hora' : paga ? nf1.format(r.mcHora / r.horaRef) + '× a hora' : 'não paga a hora') + '</text>' +
+        '<rect class="hit" x="0" y="' + yy + '" width="' + W + '" height="' + rh + '" data-tip="' + esc(tip) + '"/>';
+    }).join('');
+    return '<svg class="chart ch-rank" viewBox="0 0 ' + W + ' ' + H + '" width="100%" role="img" aria-label="Margem por hora de agenda por procedimento">' + (lo < 0 ? '<line class="zero" x1="' + x0 + '" x2="' + x0 + '" y1="0" y2="' + H + '"/>' : '') + s + '</svg>';
+  }
+  function niceStep(span, n) { var raw = span / Math.max(1, n), p = Math.pow(10, Math.floor(Math.log10(raw))), m = raw / p; return (m < 1.5 ? 1 : m < 3.5 ? 2 : m < 7.5 ? 5 : 10) * p; }
+  function chMatriz(A) {
+    var pts = A.rows.filter(function (r) { return r.ts && r.qMes > 0 && r.mcHora != null; });
+    if (pts.length < 2) return '<p class="note">A matriz aparece com pelo menos dois procedimentos realizados que tenham tempo cadastrado.</p>';
+    var W = 640, H = 420, Lm = 70, Rm = 150, Tm = 18, Bm = 48, iw = W - Lm - Rm, ih = H - Tm - Bm;
+    var refs = {}; pts.forEach(function (r) { if (r.horaRef != null) refs[r.rc] = { v: r.horaRef, n: r.rcN }; });
+    var refV = Object.keys(refs).map(function (k) { return refs[k].v; });
+    var xmax = Math.max.apply(null, pts.map(function (r) { return r.horasMes; })) || 1;
+    var ylo = Math.min(0, Math.min.apply(null, pts.map(function (r) { return r.mcHora; }))), yhi = Math.max.apply(null, pts.map(function (r) { return r.mcHora; }).concat(refV)) * 1.08 || 1;
+    var st = niceStep(yhi - ylo, 4); ylo = Math.floor(ylo / st) * st; yhi = Math.ceil(yhi / st) * st;
+    var x = function (v) { return Lm + Math.sqrt(Math.max(0, v) / xmax) * iw; }, y = function (v) { return Tm + (yhi - v) / (yhi - ylo) * ih; };
+    var g = '';
+    for (var v = ylo; v <= yhi + 1e-9; v += st) g += '<line x1="' + Lm + '" x2="' + (Lm + iw) + '" y1="' + y(v) + '" y2="' + y(v) + '"/><text x="' + (Lm - 8) + '" y="' + (y(v) + 4) + '" text-anchor="end">' + (v === 0 ? '0' : 'R$ ' + nf0.format(v)) + '</text>';
+    var xt = [0.25, 0.5, 1].map(function (f) { return f * xmax; }).concat([0]);
+    xt.forEach(function (t) { g += '<text x="' + x(t) + '" y="' + (Tm + ih + 18) + '" text-anchor="middle">' + f0(t) + ' h</text>'; });
+    var medX = x(A.medianaHoras);
+    var grp = {}; Object.keys(refs).forEach(function (k) { var key = Math.round(refs[k].v); (grp[key] = grp[key] || { v: refs[k].v, n: [] }).n.push(refs[k].n); });
+    var lastY = -99, refsSvg = Object.keys(grp).map(function (k) { return grp[k]; }).sort(function (a, b) { return b.v - a.v; }).map(function (gr) {
+      var yy = y(gr.v), ty = Math.max(yy + 4, lastY + 26); lastY = ty;
+      return '<line class="ch-refl" x1="' + Lm + '" x2="' + (Lm + iw) + '" y1="' + yy + '" y2="' + yy + '"/><text class="ch-refl-t" x="' + (Lm + iw + 8) + '" y="' + ty + '">Hora vendida ' + R0(gr.v) + '</text><text class="ch-refl-s" x="' + (Lm + iw + 8) + '" y="' + (ty + 13) + '">' + esc(nomeLimpo(gr.n.join(' e '), 26)) + '</text>';
+    }).join('');
+    var qt = function (tx, xx, yy, anc) { return '<text class="ch-q" x="' + xx + '" y="' + yy + '" text-anchor="' + anc + '">' + tx + '</text>'; };
+    var maxL = Math.max.apply(null, pts.map(function (r) { return r.liqMes; })) || 1;
+    var top6 = pts.slice().sort(function (a, b) { return b.mcMes - a.mcMes; }).slice(0, 6).map(function (r) { return r.id; });
+    var labs = [], dots = pts.slice().sort(function (a, b) { return b.liqMes - a.liqMes; }).map(function (r) {
+      var rr = 4 + 11 * Math.sqrt(Math.max(0, r.liqMes) / maxL), cx = x(r.horasMes), cy = y(r.mcHora), paga = r.horaRef != null && r.mcHora >= r.horaRef;
+      var tip = nomeLimpo(r.n) + '\n' + nf1.format(r.horasMes) + ' h de agenda por mês · ' + nf1.format(r.qMes) + ' atendimentos\nMargem por hora ' + R0(r.mcHora) + ' (hora vendida ' + R0(r.horaRef) + ')\nMargem no mês ' + R0(r.mcMes);
+      if (top6.indexOf(r.id) >= 0) { var t = nomeLimpo(r.n, 24), w = t.length * 6.1, dir = cx + rr + 6 + w > Lm + iw ? -1 : 1; labs.push({ t: t, x: cx + dir * (rr + 5), y: cy + 4, a: dir > 0 ? 'start' : 'end', x0: dir > 0 ? cx + rr + 5 : cx - rr - 5 - w, x1: dir > 0 ? cx + rr + 5 + w : cx - rr - 5 }); }
+      return '<circle class="ch-dot ' + (paga ? 'paga' : 'fraca') + '" cx="' + cx + '" cy="' + cy + '" r="' + rr + '" data-tip="' + esc(tip) + '"/>';
+    }).join('');
+    labs.sort(function (a, b) { return a.y - b.y; });
+    labs.forEach(function (l, i) { for (var j = 0; j < i; j++) { var o = labs[j]; if (l.x0 < o.x1 && o.x0 < l.x1 && Math.abs(l.y - o.y) < 13) l.y = o.y + 13; } });
+    dots += labs.map(function (l) { return '<text class="ch-dl" x="' + l.x + '" y="' + l.y + '" text-anchor="' + l.a + '">' + esc(l.t) + '</text>'; }).join('');
+    return '<svg class="chart ch-mat" viewBox="0 0 ' + W + ' ' + H + '" width="100%" role="img" aria-label="Horas de agenda por mês e margem por hora de cada procedimento">' +
+      '<g class="grid">' + g + '</g>' + '<line class="ch-med" x1="' + medX + '" x2="' + medX + '" y1="' + Tm + '" y2="' + (Tm + ih) + '"/>' + refsSvg +
+      qt('Merece mais agenda', Lm + 8, Tm + 14, 'start') + qt('Carro-chefe', Lm + iw - 8, Tm + 14, 'end') + qt('Rever preço ou tempo', Lm + 8, Tm + ih - 8, 'start') + qt('Ocupa agenda e paga pouco', Lm + iw - 8, Tm + ih - 8, 'end') +
+      dots + '<text x="' + (Lm + iw / 2) + '" y="' + (H - 6) + '" text-anchor="middle">Horas de agenda por mês</text>' +
+      '<text x="14" y="' + (Tm + ih / 2) + '" text-anchor="middle" transform="rotate(-90 14 ' + (Tm + ih / 2) + ')">Margem por hora</text></svg>';
+  }
+  function chRecursos(A) {
+    var sem = !A.cobertura.comTempo;
+    return A.R.map(function (r) {
+      var h = r.horasDia || A.c.horas;
+      return '<div class="ch-rc"><header><b>' + esc(r.n) + '</b><span>' + (r.qtd !== 1 ? f0(r.qtd) + ' × ' : '') + nf1.format(h).replace(/,0$/, '') + ' h · ' + f0(r.cap) + ' h/mês</span></header>' +
+        '<div class="ch-bar"><span style="width:' + (sem ? 0 : Math.round(Math.min(1, r.ocup) * 100)) + '%"></span><i style="left:' + Math.round(A.c.ocupRef * 100) + '%" title="Ocupação de referência"></i></div>' +
+        '<div class="ch-rc-n"><span>' + (sem ? 'Ocupação aparece com os tempos' : '<b>' + pct0(r.ocup) + '</b> ocupado · ' + f0(r.uso) + ' h vendidas') + '</span>' + (sem ? '' : '<span>parada custa <b>' + R0(r.ociosa) + '</b>/mês</span>') + '</div>' +
+        '<dl><div><dt>Hora disponível</dt><dd>' + R0(r.horaDisp) + '</dd></div><div><dt>Hora vendida a ' + pct0(A.c.ocupRef) + '</dt><dd>' + R0(r.horaRef) + '</dd></div><div><dt>Custo do recurso</dt><dd>' + R0(r.custo) + '/mês</dd></div></dl></div>';
+    }).join('');
+  }
+  function chMedico(A) {
+    var c = A.c, rows = A.rows.filter(function (r) { return r.tm && r.medicoHora != null && (r.qMes > 0 || !A.nP); }).sort(function (a, b) { return b.medicoHora - a.medicoHora; }).slice(0, 10);
+    if (c.medico.modo === 'hora') return '<p class="note">O custo-hora usa ' + R0(c.medico.valorHora) + ' por hora do médico, definido em Premissas, no lugar do honorário da precificação.</p>';
+    if (!rows.length) return '<p class="note">Aparece quando os procedimentos tiverem tempo do médico (ou de sala) cadastrado.</p>';
+    var mx = rows[0].medicoHora || 1;
+    return '<div class="ch-med-l">' + rows.map(function (r) {
+      return '<div class="ch-med-r" data-tip="' + esc(nomeLimpo(r.n) + '\nHonorário ' + R2(r.medico) + ' em ' + minTxt(r.tm)) + '"><span class="nm">' + esc(nomeLimpo(r.n, 42)) + '</span><span class="ch-med-b"><i style="width:' + Math.max(2, Math.round(r.medicoHora / mx * 100)) + '%"></i></span><b>' + R0(r.medicoHora) + '/h</b></div>';
+    }).join('') + '</div><p class="note">Honorário da precificação ÷ tempo do médico em cada procedimento.</p>';
+  }
+  function chAbaixo(A) {
+    var rows = A.rows.filter(function (r) { return r.falta > 0.5 && (r.qMes > 0 || !A.nP); }).sort(function (a, b) { return b.falta * Math.max(1, b.qMes) - a.falta * Math.max(1, a.qMes); }).slice(0, 10);
+    if (!rows.length) return '<p class="note">' + (A.cobertura.comTempo ? 'Todos os procedimentos com tempo pagam a hora vendida do seu recurso.' : 'Aparece quando os procedimentos tiverem tempo cadastrado.') + '</p>';
+    return '<table class="t ch-mini"><thead><tr><th>Procedimento</th><th class="n">Preço</th><th class="n">Mínimo</th><th class="n">Falta</th></tr></thead><tbody>' + rows.map(function (r) {
+      return '<tr><td class="nm"><span class="clip">' + esc(nomeLimpo(r.n)) + '</span><small class="muted">' + minTxt(r.ts) + ' · ' + esc(r.rcN) + (r.qMes ? ' · ' + nf1.format(r.qMes) + '/mês' : '') + '</small></td><td class="n">' + R2(r.preco) + '</td><td class="n">' + R2(r.minimo) + '</td><td class="n neg">' + R2(r.falta) + '</td></tr>';
+    }).join('') + '</tbody></table><p class="note">Preço mínimo = insumos + custo do tempo de sala na hora vendida' + (A.c.medico.modo === 'hora' ? ' + hora do médico' : '') + ', com impostos, taxa' + (A.c.medico.modo === 'hora' ? '' : ' e honorário') + ' por dentro.</p>';
+  }
+
+  function chFiltra(A) {
+    var U = S.ui.ch, q = T.semAcento(U.q);
+    return A.rows.filter(function (r) {
+      return (!U.g || r.g === U.g) && (!U.rc || r.rc === U.rc) && (!q || T.semAcento(r.n).indexOf(q) >= 0) &&
+        (U.so === 'tempo' ? !!r.ts : U.so === 'sem' ? !r.ts : U.so === 'real' ? r.qMes > 0 : true);
+    });
+  }
+  function chTabela(A) {
+    var U = S.ui.ch, list = chFiltra(A);
+    var val = function (r, k) { var v = r[k]; return k === 'n' ? r.n : k === 'rcN' ? r.rcN : v == null ? -Infinity : v; };
+    list.sort(function (a, b) { var x = val(a, U.sort), y = val(b, U.sort); return (typeof x === 'string' ? x.localeCompare(y, 'pt-BR') : x - y) * U.dir; });
+    var th = function (k, n, cls) { return '<th class="' + (cls == null ? 'n' : cls) + '"><button class="sort" data-act="chsort" data-k="' + k + '">' + n + (U.sort === k ? (U.dir > 0 ? ' ↑' : ' ↓') : '') + '</button></th>'; };
+    var body = list.map(function (r) {
+      return '<tr class="click" data-act="gosel" data-id="' + r.id + '"><td class="n muted">' + r.o + '</td><td class="nm"><span class="clip">' + esc(nomeLimpo(r.n)) + '</span><small class="muted">' + esc(GCURTO[r.g] || 'Outros') + '</small></td><td class="nowrap">' + esc(r.rcN) + '</td>' +
+        '<td class="n">' + (r.ts ? f0(r.ts) : '<span class="chip warn">sem</span>') + '</td><td class="n">' + (r.tm ? f0(r.tm) : '—') + '</td><td class="n">' + R2(r.preco) + '</td><td class="n' + (r.mcU < 0 ? ' neg' : '') + '">' + f2(r.mcU) + '</td>' +
+        '<td class="n"><b>' + (r.mcHora != null ? f0(r.mcHora) : '—') + '</b></td><td class="n">' + f2(r.custoTempo) + '</td><td class="n' + (r.resultado < 0 ? ' neg' : '') + '">' + f2(r.resultado) + '</td>' +
+        '<td class="n">' + (r.minimo != null ? f2(r.minimo) + (r.falta > 0.5 ? ' <span class="chip bad">abaixo</span>' : '') : '—') + '</td><td class="n">' + (r.medicoHora != null ? f0(r.medicoHora) : '—') + '</td>' +
+        '<td class="n">' + (r.qMes ? nf1.format(r.qMes) : '—') + '</td><td class="n">' + (r.horasMes ? nf1.format(r.horasMes) : '—') + '</td></tr>';
+    }).join('');
+    var gs = [['', 'Todas as linhas']].concat(T.GRUPOS.filter(function (g) { return A.rows.some(function (r) { return r.g === g.id; }); }).map(function (g) { return [g.id, g.n]; }));
+    var rcs = [['', 'Todos os recursos']].concat(A.R.map(function (r) { return [r.id, r.n]; }));
+    return '<div class="spread"><div class="row"><input class="inp" id="ch-q" type="search" placeholder="Buscar procedimento" value="' + esc(U.q) + '" data-in="chq" style="width:240px">' + sel('ch-g', gs, U.g, 'data-in="chg" aria-label="Linha"') + sel('ch-rcf', rcs, U.rc, 'data-in="chrcf" aria-label="Recurso"') + '</div>' +
+      seg('chso', [['', 'Todos'], ['real', 'Realizados'], ['tempo', 'Com tempo'], ['sem', 'Sem tempo']], U.so) + '</div>' +
+      '<div class="tw max" data-keep="ch"><table class="t ch-tab"><thead><tr>' + th('o', '#') + th('n', 'Procedimento', '') + th('rcN', 'Recurso', '') + th('ts', 'Sala (min)') + th('tm', 'Médico (min)') + th('preco', 'Preço') + th('mcU', 'Margem por atend.') + th('mcHora', 'Margem por hora') + th('custoTempo', 'Custo do tempo') + th('resultado', 'Resultado por atend.') + th('minimo', 'Preço mínimo') + th('medicoHora', 'Hora do médico') + th('qMes', 'Atend. por mês') + th('horasMes', 'Horas por mês') + '</tr></thead><tbody>' +
+      (body || '<tr><td colspan="14" class="muted">Nenhum procedimento com esses filtros.</td></tr>') + '</tbody></table></div>' +
+      '<p class="note">Margem por atendimento = preço − impostos − taxa − insumos (CMV e CSV) − ' + (A.c.medico.modo === 'hora' ? 'hora do médico' : 'honorário') + '. Custo do tempo = tempo de sala × hora vendida do recurso. Clique numa linha para abrir o procedimento na Precificação.</p>';
+  }
+  function chTempos(A) {
+    var U = S.ui.ch, q = T.semAcento(U.tq), pm = {}; A.rows.forEach(function (r) { pm[r.id] = r; });
+    var list = (S.procs || []).filter(function (p) { var r = pm[p.id] || {}; return (!q || T.semAcento(p.n).indexOf(q) >= 0) && (U.tso === 'sem' ? !(+p.ts > 0) : U.tso === 'real' ? r.qMes > 0 : true); })
+      .sort(function (a, b) { return ((pm[b.id] || {}).qMes || 0) - ((pm[a.id] || {}).qMes || 0) || a.o - b.o; });
+    var rows = list.map(function (p) {
+      var r = pm[p.id] || {};
+      return '<tr><td class="n muted">' + p.o + '</td><td class="nm"><span class="clip">' + esc(nomeLimpo(p.n)) + '</span><small class="muted">' + esc(GCURTO[p.g] || 'Outros') + ' · ' + R2(p.pr) + '</small></td>' +
+        '<td style="width:230px">' + selRecurso('cht-rc-' + p.id, p) + '</td>' +
+        '<td class="n" style="width:110px"><input class="inp cell n" id="cht-ts-' + p.id + '" data-in="chts" data-id="' + p.id + '" value="' + (+p.ts > 0 ? p.ts : '') + '" placeholder="min"' + dis() + ' aria-label="Tempo de sala"></td>' +
+        '<td class="n" style="width:120px"><input class="inp cell n" id="cht-tm-' + p.id + '" data-in="chtm" data-id="' + p.id + '" value="' + (+p.tm > 0 ? p.tm : '') + '" placeholder="= sala"' + dis() + ' aria-label="Tempo do médico"></td>' +
+        '<td class="n">' + (r.qMes ? nf1.format(r.qMes) : '—') + '</td></tr>';
+    }).join('');
+    var cb = A.cobertura;
+    return '<div class="card"><header><div><h2>Tempo de cada procedimento</h2><p>' + f0(cb.comTempo) + ' de ' + f0(cb.procs) + ' com tempo · ' + pct0(cb.part) + ' do faturamento da base coberto. Os mais realizados aparecem primeiro.</p></div>' +
+      '<div class="row"><button class="btn" data-act="chtexp">Baixar planilha de tempos</button>' + (S.canWrite ? '<label class="btn" for="ch-tfile2">Importar planilha preenchida</label><input type="file" id="ch-tfile2" accept=".xlsx,.xls,.csv" hidden data-in="tempos-file">' : '') + '<a class="btn" href="#premissas">Estrutura e recursos</a></div></header>' +
+      '<div class="spread"><input class="inp" id="ch-tq" type="search" placeholder="Buscar procedimento" value="' + esc(U.tq) + '" data-in="chtq" style="width:260px">' + seg('chtso', [['', 'Todos'], ['real', 'Realizados'], ['sem', 'Sem tempo']], U.tso) + '</div>' +
+      '<div class="tw max" data-keep="cht"><table class="t"><thead><tr><th class="n">#</th><th>Procedimento</th><th>Recurso</th><th class="n">Tempo de sala (min)</th><th class="n">Tempo do médico (min)</th><th class="n">Atend. por mês</th></tr></thead><tbody>' +
+      (rows || '<tr><td colspan="6" class="muted">Nenhum procedimento com esses filtros.</td></tr>') + '</tbody></table></div>' +
+      '<p class="note">Tempo de sala: quanto o consultório, a poltrona ou o aparelho fica ocupado, do paciente entrar até liberar para o próximo. Tempo do médico: quanto do tempo do médico o atendimento consome; vazio, vale o de sala. Recurso automático segue a linha de receita configurada em Premissas.</p></div>';
+  }
+
+  function vCustoHora() {
+    if (!S.procs) return top('Custo-hora', '') + '<div class="view"><div class="card empty"><h2>Carregue a precificação primeiro</h2></div></div>';
+    var X = dadosCH(), A = X.A, U = S.ui.ch, r = X.sim;
+    var ctl = seg('chbase', [['12', '12 meses'], ['6', '6 meses'], ['3', '3 meses']], String(U.base || simCfg().meses)) + seg('chforma', [['pix', 'PIX'], ['car', 'Cartão']], U.forma) + '<button class="btn" data-act="chexp">Exportar Excel</button>';
+    var html = top('Custo-hora da clínica', 'Quanto custa cada hora de agenda e quanto cada procedimento devolve por hora', ctl) + '<div class="view">';
+    if (!r) return html + '<div class="card empty"><h2>O custo-hora usa a média do realizado</h2><p class="note">' + (visaoCliente() ? 'A TBW ainda não lançou os meses realizados da clínica.' : 'Importe os meses realizados em Conexões para calcular os custos fixos.') + '</p></div></div>';
+    if (visaoCliente() && U.aba === 'tempos') U.aba = 'geral';
+    html += chHero(X, U.aba !== 'geral') + (U.aba === 'geral' ? chCobertura(A) : '');
+    html += '<div class="ch-tabs">' + seg('chaba', [['geral', 'Visão geral'], ['procs', 'Procedimentos']].concat(visaoCliente() ? [] : [['tempos', 'Tempos e recursos']]), U.aba) + '</div>';
+    if (U.aba === 'procs') return html + chTabela(A) + '</div>';
+    if (U.aba === 'tempos') return html + chTempos(A) + '</div>';
+    var base = A.rows.filter(function (x) { return x.mcHora != null && (x.qMes > 0 || !A.nP); });
+    var rk = base.slice().sort(function (a, b) { return U.rk === 'piores' ? a.mcHora - b.mcHora : b.mcHora - a.mcHora; });
+    if (U.top !== 'todos') rk = rk.slice(0, +U.top);
+    html += '<div class="card"><header><div><h2>Margem por hora de agenda</h2><p>' + (A.nP ? 'Procedimentos realizados na base' : 'Procedimentos com tempo') + ', pelo que deixam a cada hora que ocupam o recurso. O traço marca a hora vendida do recurso: barra que passa do traço paga a estrutura.</p></div>' +
+      '<div class="row">' + seg('chrk', [['melhores', 'Melhores'], ['piores', 'Piores']], U.rk) + sel('ch-top', [['10', 'Top 10'], ['15', 'Top 15'], ['25', 'Top 25'], ['todos', 'Todos']], U.top, 'data-in="chtop" aria-label="Quantidade"') + '</div></header>' +
+      '<div class="ch-leg2"><span><i class="paga"></i>paga a hora</span><span><i class="fraca"></i>não paga a hora</span><span><i class="ref"></i>hora vendida do recurso</span></div>' + chRank(rk) + '</div>';
+    html += '<div class="grid ch-g75"><div class="card"><header><div><h2>Volume × margem por hora</h2><p>Cada ponto é um procedimento realizado; o tamanho é o faturamento. A linha tracejada vertical é a mediana de horas.</p></div></header>' + chMatriz(A) + '</div>' +
+      '<div class="card"><header><div><h2>Recursos</h2><p>Custos fixos rateados pela capacidade de cada recurso' + (A.proprio ? ', mais o custo próprio de cada um' : '') + '.</p></div>' + (S.canWrite && !visaoCliente() ? '<a class="btn sm" href="#premissas">Editar estrutura</a>' : '') + '</header><div class="ch-rcs">' + chRecursos(A) + '</div></div></div>';
+    html += '<div class="grid g2"><div class="card"><header><div><h2>Quanto rende a hora do médico</h2><p>Os 10 procedimentos que mais pagam por hora do médico.</p></div></header>' + chMedico(A) + '</div>' +
+      '<div class="card"><header><div><h2>Abaixo do preço mínimo</h2><p>Procedimentos cujo preço não cobre insumos, médico e o tempo de sala.</p></div></header>' + chAbaixo(A) + '</div></div>';
+    return html + '</div>';
+  }
+  function expCH() {
+    var X = dadosCH(), A = X.A; if (!X.sim) return;
+    var aoa = [['#', 'Procedimento', 'Linha', 'Recurso', 'Tempo de sala (min)', 'Tempo do médico (min)', 'Preço', 'Margem por atendimento', 'Margem por hora', 'Custo do tempo', 'Resultado por atendimento', 'Preço mínimo', 'Hora do médico', 'Atendimentos por mês', 'Horas por mês']].concat(A.rows.map(function (r) {
+      return [r.o, nomeLimpo(r.n), grupoNome(r.g), r.rcN, r.ts || '', r.ts ? r.tm : '', r.preco, r.mcU, r.mcHora == null ? '' : r.mcHora, r.custoTempo == null ? '' : r.custoTempo, r.resultado == null ? '' : r.resultado, r.minimo == null ? '' : r.minimo, r.medicoHora == null ? '' : r.medicoHora, rnd2(r.qMes), rnd2(r.horasMes)];
+    }));
+    var rec = [['Recurso', 'Quantidade', 'Horas por dia', 'Capacidade (h/mês)', 'Horas vendidas (h/mês)', 'Ocupação', 'Custo do recurso (R$/mês)', 'Hora disponível', 'Hora vendida a ' + pct0(A.c.ocupRef), 'Capacidade parada (R$/mês)']].concat(A.R.map(function (r) {
+      return [r.n, r.qtd, r.horasDia || A.c.horas, r.cap, r.uso, Math.round(r.ocup * 10000) / 10000, r.custo, r.horaDisp, r.horaRef, r.ociosa];
+    })).concat([[], ['Custos fixos por mês', A.F], ['Hora aberta da clínica', A.horaAberta], ['Ocupação real', Math.round(A.ocup * 10000) / 10000], ['Ponto de equilíbrio (h/mês)', A.eqHoras], ['Atendimentos por dia no equilíbrio', A.eqAtendDia]]);
+    exportar('Custo_hora_' + (cfg().clinica || 'clinica').replace(/[^\wÀ-ú]+/g, '_') + '.xlsx', [{ name: 'Por procedimento', aoa: aoa, cols: [{ wch: 5 }, { wch: 50 }, { wch: 24 }, { wch: 20 }] }, { name: 'Recursos e clínica', aoa: rec, cols: [{ wch: 34 }] }]);
+  }
+  function expTempos() {
+    var c = estCfg(), rn = {}; c.recursos.forEach(function (r) { rn[r.id] = r.n; });
+    var rows = (S.procs || []).slice().sort(function (a, b) { return a.o - b.o; }).map(function (p) { return [p.o, p.n, grupoNome(p.g), rn[CH.recursoDe(p, c)] || '', +p.ts > 0 ? +p.ts : '', +p.tm > 0 ? +p.tm : '', p.pr]; });
+    var como = [['Como preencher'], [], ['Tempo de sala (min)', 'Quanto tempo o consultório, a poltrona ou o aparelho fica ocupado no atendimento, do paciente entrar até a sala ficar livre para o próximo.'], ['Tempo do médico (min)', 'Quanto tempo do médico o atendimento consome. Deixe vazio quando for igual ao tempo de sala (ex.: consulta). Num soro de 60 min em que o médico passa 5 min, preencha 60 e 5.'],
+      ['Recurso', 'Onde o procedimento acontece. Use um destes nomes: ' + c.recursos.map(function (r) { return r.n; }).join(', ') + '.'], ['Não altere', 'As colunas # e Procedimento: são elas que ligam a linha ao procedimento na plataforma.']];
+    exportar('Tempos_dos_procedimentos_' + (cfg().clinica || 'clinica').replace(/[^\wÀ-ú]+/g, '_') + '.xlsx', [{ name: 'Tempos', aoa: [CH.CAB_TEMPOS].concat(rows), cols: [{ wch: 5 }, { wch: 60 }, { wch: 24 }, { wch: 22 }, { wch: 18 }, { wch: 20 }, { wch: 12 }] }, { name: 'Como preencher', aoa: como, cols: [{ wch: 24 }, { wch: 110 }] }]);
+  }
+  function importaTempos(file) {
+    if (!S.canWrite || !file) return;
+    toast('Lendo ' + file.name + '…');
+    Promise.all([loadXLSX(), file.arrayBuffer()]).then(function (r) {
+      var X = r[0], wb = X.read(new Uint8Array(r[1]), { type: 'array' }), nm = wb.SheetNames.filter(function (n) { return /tempo/i.test(n); })[0] || wb.SheetNames[0];
+      var aoa = X.utils.sheet_to_json(wb.Sheets[nm], { header: 1, raw: true, defval: null, blankrows: false });
+      var L = CH.leTempos(aoa, S.procs || [], estCfg().recursos); toast(null);
+      if (!L.mud.length) { toast('Nenhum tempo preenchido na planilha.'); return; }
+      confirmar('Atualizar os tempos?', L.mud.length + (L.mud.length === 1 ? ' procedimento' : ' procedimentos') + ' com tempo na planilha. Os que vieram em branco continuam como estão.' + (L.nao.length ? ' ' + L.nao.length + (L.nao.length === 1 ? ' nome não foi encontrado' : ' nomes não foram encontrados') + ' na precificação e ficam de fora: ' + L.nao.slice(0, 5).join('; ') + (L.nao.length > 5 ? '…' : '') + '.' : ''), 'Atualizar tempos', function () {
+        var pm = procMap(), ec = estCfg();
+        L.mud.forEach(function (m) {
+          var p = pm[m.id]; if (!p) return;
+          if (m.ts != null) p.ts = m.ts;
+          var sala = m.ts != null ? m.ts : +p.ts || null;
+          if (m.tm != null && m.tm !== sala) p.tm = m.tm; else delete p.tm; // vazio ou igual ao de sala = mesmo tempo
+          if (m.rc) { var auto = CH.recursoDe(Object.assign({}, p, { rc: null }), ec); if (m.rc === auto) delete p.rc; else p.rc = m.rc; }
+        });
+        touch(); saveProcs(); toast('Tempos atualizados em ' + L.mud.length + (L.mud.length === 1 ? ' procedimento.' : ' procedimentos.')); render();
+      });
+    }).catch(function (e) { toast('Não foi possível ler a planilha: ' + (e && e.message || e) + '.'); });
+  }
+
+  /* Premissas · estrutura e capacidade */
+  function premEstrutura() {
+    var c = estCfg(), d = dis();
+    var tipos = CH.TIPOS;
+    var rows = c.recursos.map(function (r) {
+      var lin = T.GRUPOS.map(function (g) { return '<button type="button" class="ch-lin" data-act="erlin" data-id="' + r.id + '" data-g="' + g.id + '" aria-pressed="' + (r.linhas.indexOf(g.id) >= 0) + '"' + d + '>' + esc(GCURTO[g.id]) + '</button>'; }).join('');
+      var f = function (k, v, w, ph) { return '<input class="inp cell n" id="er-' + k + '-' + r.id + '" data-in="erec" data-id="' + r.id + '" data-k="' + k + '" value="' + esc(v) + '"' + (ph ? ' placeholder="' + esc(ph) + '"' : '') + ' style="width:' + w + 'px"' + d + '>'; };
+      return '<tr><td><input class="inp cell" id="er-n-' + r.id + '" data-in="erec" data-id="' + r.id + '" data-k="n" value="' + esc(r.n) + '"' + d + ' aria-label="Nome do recurso"></td>' +
+        '<td>' + sel('er-tipo-' + r.id, tipos, r.tipo, 'data-in="erec" data-id="' + r.id + '" data-k="tipo"' + d) + '</td>' +
+        '<td class="n">' + f('qtd', inNum(r.qtd), 64) + '</td><td class="n">' + f('horasDia', r.horasDia ? nf1.format(r.horasDia).replace(/,0$/, '') : '', 76, nf1.format(c.horas).replace(/,0$/, '')) + '</td>' +
+        '<td><div class="ch-lins">' + lin + '</div></td><td class="n">' + f('peso', nf2.format(r.peso).replace(/,00$/, ''), 60) + '</td><td class="n">' + f('custoMes', inNum(r.custoMes), 96, '0') + '</td>' +
+        '<td>' + (c.recursos.length > 1 ? '<button class="btn ghost danger" data-act="erdel" data-id="' + r.id + '" aria-label="Remover recurso"' + d + '>✕</button>' : '') + '</td></tr>';
+    }).join('');
+    return '<div class="card"><header><div><h2>Estrutura e capacidade</h2><p>Base do custo-hora: quanto tempo a clínica fica aberta, quais recursos atendem e como o médico entra na conta.</p></div><a class="btn" href="#custohora">Abrir custo-hora</a></header>' +
+      (c.padrao ? '<div class="banner info"><span><b>Estrutura sugerida.</b> Montada a partir do Simulador e das linhas de receita da clínica. Ajuste qualquer campo e ela fica salva.</span></div>' : '') +
+      '<div class="fields">' +
+      '<label class="f">Dias de atendimento por mês<input class="inp n" id="e-dias" data-in="edias" value="' + esc(nf1.format(c.dias).replace(/,0$/, '')) + '"' + d + '></label>' +
+      '<label class="f">Horas abertas por dia<input class="inp n" id="e-horas" data-in="ehoras" value="' + esc(nf1.format(c.horas).replace(/,0$/, '')) + '"' + d + '></label>' +
+      '<label class="f">Ocupação para preço (%)<input class="inp n" id="e-ocup" data-in="eocup" value="' + esc(nf1.format(c.ocupRef * 100).replace(/,0$/, '')) + '"' + d + '></label>' +
+      '<label class="f">Médico no custo-hora' + sel('e-modo', [['honorario', 'Honorário da precificação'], ['hora', 'Hora de referência']], c.medico.modo, 'data-in="emodo"' + d) + '</label>' +
+      '<label class="f">Valor da hora do médico (R$)<input class="inp n" id="e-vh" data-in="evh" value="' + esc(inNum(c.medico.valorHora)) + '" placeholder="' + (c.medico.modo === 'hora' ? 'definir' : 'só no modo por hora') + '"' + (c.medico.modo === 'hora' ? d : ' disabled') + '></label></div>' +
+      '<div class="tw" style="margin-top:14px"><table class="t ch-est"><thead><tr><th>Recurso</th><th>Tipo</th><th class="n">Qtd</th><th class="n">Horas por dia</th><th>Linhas que usam por padrão</th><th class="n">Peso no rateio</th><th class="n">Custo próprio (R$/mês)</th><th></th></tr></thead><tbody>' + rows + '</tbody></table></div>' +
+      (S.canWrite ? '<div class="row" style="margin-top:10px"><button class="btn" data-act="eradd">Adicionar recurso</button></div>' : '') +
+      '<p class="note">Horas por dia vazio = horário da clínica. Peso no rateio: quanto uma hora do recurso consome da estrutura comparada a uma hora de peso 1 (ex.: poltrona 0,5 se ocupa metade do espaço e da equipe de um consultório). Custo próprio: parcela, aluguel ou manutenção do próprio recurso (aparelho, por exemplo), já incluída nas despesas da DRE; ele vai só para esse recurso e o restante é rateado. Médico por hora de referência: use quando o médico-sócio não recebe honorário como custo na DRE; o custo-hora passa a cobrar o tempo dele pelo valor informado.</p></div>';
   }
 
   /* ================= Exportação ================= */
@@ -1744,7 +2042,12 @@ export function iniciarApp(rootEl, ctx) {
   function nomesProd() { var n = {}; Object.keys(S.prod || {}).forEach(function (k) { var d = S.prod[k]; if (k !== 'depara' && d && d.itens) Object.keys(d.itens).forEach(function (x) { n[x] = 1; }); }); return Object.keys(n); }
   function focaNome() { var el = document.getElementById('pp-n'); if (el) { el.focus(); el.select(); } }
   function mantemPlat(b) { // ao carregar uma planilha nova, os procedimentos cadastrados na plataforma continuam
-    var plat = (S.procs || []).filter(function (p) { return p.plat; }), ins = b.ins.slice(), procs = b.procs.slice(), troca = {}, n = 0;
+    var plat = (S.procs || []).filter(function (p) { return p.plat; }), ins = b.ins.slice(), troca = {}, n = 0, velhos = {};
+    (S.procs || []).forEach(function (p) { velhos[T.semAcento(p.n)] = p; });
+    var procs = b.procs.map(function (p) { // tempos e recurso do custo-hora não vêm da planilha: ficam os da plataforma
+      var v = velhos[T.semAcento(p.n)]; if (!v) return p; var q = Object.assign({}, p);
+      ['ts', 'tm', 'rc'].forEach(function (k) { if (v[k] != null && v[k] !== '') q[k] = v[k]; }); return q;
+    });
     if (!plat.length) return { ins: ins, procs: procs, n: 0, troca: troca };
     var nomes = {}, porNome = {}, im = insMap(), mi = 0, mo = 0;
     procs.forEach(function (p) { nomes[T.semAcento(p.n)] = p.id; mo = Math.max(mo, +p.o || 0); });
@@ -1797,6 +2100,18 @@ export function iniciarApp(rootEl, ctx) {
       if (!ins) { toast('Escolha um insumo da lista.'); return; }
       editProc(function (p) { var ex = p.r.filter(function (it) { return it[0] === ins.id; })[0]; if (ex) ex[1] += q; else p.r.push([ins.id, q]); });
     },
+    chaba: function (b) { S.ui.ch.aba = b.dataset.v; render(); },
+    chrk: function (b) { S.ui.ch.rk = b.dataset.v; render(); },
+    chso: function (b) { S.ui.ch.so = b.dataset.v; render(); },
+    chtso: function (b) { S.ui.ch.tso = b.dataset.v; render(); },
+    chforma: function (b) { S.ui.ch.forma = b.dataset.v; render(); },
+    chbase: function (b) { S.ui.ch.base = +b.dataset.v; render(); },
+    chsort: function (b) { var k = b.dataset.k, U = S.ui.ch; if (U.sort === k) U.dir = -U.dir; else { U.sort = k; U.dir = /^(n|o|rcN)$/.test(k) ? 1 : -1; } render(); },
+    chexp: function () { expCH(); },
+    chtexp: function () { expTempos(); },
+    eradd: function () { estSet(function (d) { var mx = 0; d.recursos.forEach(function (r) { var m = /^r(\d+)$/.exec(r.id); if (m) mx = Math.max(mx, +m[1]); }); d.recursos.push({ id: 'r' + (mx + 1), n: 'Novo recurso', tipo: 'sala', qtd: 1, horasDia: null, linhas: [], peso: 1, custoMes: 0 }); }); },
+    erdel: function (b) { var id = b.dataset.id; estSet(function (d) { d.recursos = d.recursos.filter(function (r) { return r.id !== id; }); }); toast('Recurso removido. Procedimentos que usavam ele voltam para o recurso automático.'); },
+    erlin: function (b) { var id = b.dataset.id, g = b.dataset.g; estSet(function (d) { d.recursos.forEach(function (r) { var i = r.linhas.indexOf(g); if (r.id === id) { if (i >= 0) r.linhas.splice(i, 1); else r.linhas.push(g); } else if (i >= 0) r.linhas.splice(i, 1); }); }); },
     pnovo: function () {
       if (!S.canWrite) return;
       var p = novoProc({ g: S.ui.prec.g || 'est' });
@@ -1901,6 +2216,32 @@ export function iniciarApp(rootEl, ctx) {
     mes: function (t) { S.ui.mes = +t.value; if (S.ui.per === 'ano') S.ui.per = 'ytd'; render(); },
     pq: function (t) { S.ui.prec.q = t.value; render(); },
     pg: function (t) { S.ui.prec.g = t.value; render(); },
+    chq: function (t) { S.ui.ch.q = t.value; render(); },
+    chtq: function (t) { S.ui.ch.tq = t.value; render(); },
+    chg: function (t) { S.ui.ch.g = t.value; render(); },
+    chrcf: function (t) { S.ui.ch.rc = t.value; render(); },
+    chtop: function (t) { S.ui.ch.top = t.value; render(); },
+    chts: function (t) { editProcId(t.dataset.id, function (p) { var v = Math.round(parseBR(t.value)); if (v > 0) p.ts = v; else delete p.ts; }); },
+    chtm: function (t) { editProcId(t.dataset.id, function (p) { var v = Math.round(parseBR(t.value)); if (v > 0) p.tm = v; else delete p.tm; }); },
+    chrc: function (t) { editProcId(t.dataset.id, function (p) { if (t.value) p.rc = t.value; else delete p.rc; }); },
+    'tempos-file': function (t) { var f = t.files && t.files[0]; t.value = ''; importaTempos(f); },
+    edias: function (t) { var v = parseBR(t.value); estSet(function (d) { if (v > 0 && v <= 31) d.dias = v; }); },
+    ehoras: function (t) { var v = parseBR(t.value); estSet(function (d) { if (v > 0 && v <= 24) d.horas = v; }); },
+    eocup: function (t) { var v = parseBR(t.value) / 100; estSet(function (d) { if (v > 0 && v <= 1) d.ocupRef = v; }); },
+    emodo: function (t) { estSet(function (d) { d.medico.modo = t.value === 'hora' ? 'hora' : 'honorario'; }); },
+    evh: function (t) { var v = Math.max(0, parseBR(t.value)); estSet(function (d) { d.medico.valorHora = v; }); },
+    erec: function (t) {
+      var k = t.dataset.k, id = t.dataset.id, v = t.value;
+      estSet(function (d) {
+        var r = d.recursos.filter(function (x) { return x.id === id; })[0]; if (!r) return;
+        if (k === 'n') r.n = v.replace(/\s+/g, ' ').trim() || r.n;
+        else if (k === 'tipo') r.tipo = v;
+        else if (k === 'qtd') r.qtd = Math.max(0, Math.round(parseBR(v)));
+        else if (k === 'horasDia') { var h = parseBR(v); r.horasDia = h > 0 && h <= 24 ? h : null; }
+        else if (k === 'peso') { var w = parseBR(v); r.peso = w > 0 ? w : 1; }
+        else if (k === 'custoMes') r.custoMes = Math.max(0, parseBR(v));
+      });
+    },
     pnome: function (t) { var v = t.value.replace(/\s+/g, ' ').trim(); if (!v) { later(true); return; } editProc(function (p) { p.n = v; }); },
     ppr: function (t) { var v = Math.max(0, parseBR(t.value)); editProc(function (p) { p.pr = Math.round(v * 100) / 100; }); },
     ph: function (t) { var v = parseBR(t.value) / 100; editProc(function (p) { p.h = Math.min(0.95, Math.max(0, v)); }); },
@@ -1995,13 +2336,13 @@ export function iniciarApp(rootEl, ctx) {
   });
   document.addEventListener('change', function (e) {
     var t = e.target; if (!t.dataset || !t.dataset.in) return;
-    if (t.dataset.in === 'pq' || t.dataset.in === 'iq' || t.dataset.in === 'cq' || t.dataset.in === 'mpq') return;
+    if (t.dataset.in === 'pq' || t.dataset.in === 'iq' || t.dataset.in === 'cq' || t.dataset.in === 'mpq' || t.dataset.in === 'chq' || t.dataset.in === 'chtq') return;
     var f = IN[t.dataset.in]; if (f) f(t, e);
     if (S.ui.pend) later(true);
   });
   document.addEventListener('input', function (e) {
     var t = e.target; if (!t.dataset) return;
-    if (t.dataset.in === 'pq' || t.dataset.in === 'iq' || t.dataset.in === 'cq' || t.dataset.in === 'mpq') IN[t.dataset.in](t);
+    if (t.dataset.in === 'pq' || t.dataset.in === 'iq' || t.dataset.in === 'cq' || t.dataset.in === 'mpq' || t.dataset.in === 'chq' || t.dataset.in === 'chtq') IN[t.dataset.in](t);
   });
   document.addEventListener('keydown', function (e) {
     if (e.key === 'Enter' && e.target.classList && e.target.classList.contains('inp') && e.target.tagName === 'INPUT') { e.target.blur(); }
