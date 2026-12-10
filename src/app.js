@@ -1,5 +1,5 @@
 import TBW from './engine.js';
-import { lerPlanilha } from './planilha.js';
+import { lerPlanilha, classificaProcedimento } from './planilha.js';
 import * as CX from './conexoes.js';
 import * as SIM from './simulador.js';
 import * as PR from './producao.js';
@@ -380,7 +380,7 @@ export function iniciarApp(rootEl, ctx) {
     }).join('');
     function stChip(k, n, cls) { return '<button class="chip ' + cls + '" data-act="pst" data-v="' + k + '" aria-pressed="' + (P.st === k) + '">' + n + ' · ' + (k ? cnt[k] : cnt.all) + '</button>'; }
     var html = top('Precificação e margem por procedimento', esc(rows.length + ' procedimentos · base: ' + (c.origem || 'planilha da clínica') + ' · modelo ' + (c.modo === 'revisado' ? 'revisado TBW' : 'planilha v6')),
-      '<button class="btn" data-act="exp-prec">Exportar Excel</button>') +
+      '<button class="btn" data-act="pnovo"' + dis() + '>Novo procedimento</button><button class="btn" data-act="exp-prec">Exportar Excel</button>') +
       '<div class="view">' + roBanner() +
       '<div class="row">' + stChip('', 'Todos', 'info') + stChip('ok', 'Dentro da meta', 'good') + stChip('meta', 'Abaixo da meta de ' + pct(c.meta), 'warn') + stChip('neg', 'Margem negativa', 'bad') + stChip('sp', 'Sem preço', 'warn') + '</div>' +
       '<div class="spread"><div class="row"><input class="inp" id="p-busca" type="search" placeholder="Buscar procedimento" value="' + esc(P.q) + '" data-in="pq" style="width:240px">' +
@@ -388,7 +388,7 @@ export function iniciarApp(rootEl, ctx) {
       '<div class="row"><span class="note">Venda no</span>' + seg('pforma', [['pix', 'PIX / dinheiro'], ['car', 'Cartão']], f) + '</div></div>' +
       '<div class="tw max" data-keep="prec"><table class="t"><thead><tr>' + th('o', '#', 'n') + th('n', 'Procedimento') + th('g', 'Linha') + th('pix', 'Preço PIX', 'n') + th('car', 'Preço cartão', 'n') + th('imp', 'Impostos e taxas', 'n') + th('cmv', 'CMV', 'n') + th('csv', 'CSV', 'n') + th('mg', 'Margem R$', 'n') + th('mgp', 'Margem %', 'n') + '<th>Situação</th></tr></thead><tbody>' +
       (body || '<tr><td colspan="11" class="muted">Nenhum procedimento com esses filtros.</td></tr>') + '</tbody></table></div>' +
-      '<p class="note">CMV = medicamentos, implantes, kits e materiais da ficha técnica. CSV = honorário médico, exames terceirizados, estrutura de atendimento e custo extra. Clique em um procedimento para editar preço, honorário e ficha técnica.</p></div>';
+      '<p class="note">CMV = medicamentos, implantes, kits e materiais da ficha técnica. CSV = honorário médico, exames terceirizados, estrutura de atendimento e custo extra. Clique em um procedimento para editar nome, preço, honorário e ficha técnica, duplicar ou excluir. Procedimento novo pode ser criado do zero (Novo procedimento) ou a partir de um parecido (Duplicar).</p></div>';
     return html;
   }
 
@@ -415,9 +415,10 @@ export function iniciarApp(rootEl, ctx) {
     }).join('');
     var opts = (S.insumos || []).map(function (i) { return '<option value="' + esc(i.n) + '"></option>'; }).join('');
     var alvoTxt = alvo === null ? 'Com esse honorário e esses impostos, a margem de ' + pct(meta) + ' não é alcançável.' : alvo === 'livre' ? 'Sem custo direto: a margem percentual não depende do preço.' : 'Preço PIX de <b>' + R2(alvo) + '</b> (cartão ' + R2(c.fc ? alvo * c.fc : alvo / (1 - c.t - c.c)) + ') entrega ' + pct(meta) + ' de margem no PIX.';
-    return '<div class="drawer-bg" data-act="pclose"></div><aside class="drawer" role="dialog" aria-label="Procedimento"><header><div><small>Procedimento #' + p.o + ' · ' + esc(grupoNome(p.g)) + '</small><h2>' + esc(p.n) + '</h2></div><button class="btn sm" data-act="pclose">Fechar</button></header><div class="body">' +
-      '<div class="row">' + chipSt(st) + '<span class="note">Modelo de cálculo: ' + (c.modo === 'revisado' ? 'revisado TBW' : 'planilha v6') + '</span></div>' +
+    return '<div class="drawer-bg" data-act="pclose"></div><aside class="drawer" role="dialog" aria-label="Procedimento"><header><div><small>Procedimento #' + p.o + ' · ' + esc(grupoNome(p.g)) + '</small><h2>' + esc(p.n) + '</h2></div><div class="row" style="flex-wrap:nowrap">' + (S.canWrite ? '<button class="btn sm" data-act="pdup">Duplicar</button><button class="btn sm" data-act="pdel">Excluir</button>' : '') + '<button class="btn sm" data-act="pclose">Fechar</button></div></header><div class="body">' +
+      '<div class="row">' + chipSt(st) + (p.plat ? '<span class="chip info">Cadastrado na plataforma</span>' : '') + '<span class="note">Modelo de cálculo: ' + (c.modo === 'revisado' ? 'revisado TBW' : 'planilha v6') + '</span></div>' +
       '<div class="card"><div class="fields">' +
+      '<label class="f" style="grid-column:1/-1">Nome do procedimento<input class="inp" id="pp-n" data-in="pnome" value="' + esc(p.n) + '"' + dis() + '></label>' +
       '<label class="f">Preço PIX (R$)<input class="inp n" id="pp-pr" data-in="ppr" value="' + esc(inNum(p.pr, 1)) + '"' + dis() + '></label>' +
       '<label class="f">Preço no cartão (R$)<input class="inp n" id="pp-car" value="' + esc(nf2.format(u.I)) + '" readonly></label>' +
       '<label class="f">Honorário médico (% do preço)<input class="inp n" id="pp-h" data-in="ph" value="' + esc(nf1.format(p.h * 100)) + '"' + dis() + '></label>' +
@@ -789,18 +790,21 @@ export function iniciarApp(rootEl, ctx) {
     var sem = X.sem;
     var cab = '<div class="card"><header><div><h2>Correspondência com a precificação</h2><p>' + (sem.length ? sem.length + (sem.length === 1 ? ' nome do sistema da clínica está' : ' nomes do sistema da clínica estão') + ' sem procedimento na precificação: recebem receita e deduções, mas ficam sem CMV' : 'Todos os procedimentos realizados no período têm ficha na precificação') + '</p></div>' +
       (podeImp ? '<button class="btn" data-act="mpdp">' + (S.ui.mp.dp ? 'Fechar' : 'Revisar correspondência') + '</button>' : '') + '</header>';
-    var semHtml = sem.length ? '<div class="tw"><table class="t"><thead><tr><th>Nome no sistema</th><th class="n">Qtd</th><th class="n">Valor no sistema</th></tr></thead><tbody>' + sem.map(function (x) { return '<tr><td>' + esc(nomeLimpo(x.n)) + '</td><td class="n">' + f0(x.q) + '</td><td class="n">' + f0(x.liq) + '</td></tr>'; }).join('') + '</tbody></table></div>' : '';
+    var cria = podeImp && S.canWrite;
+    var semHtml = sem.length ? '<div class="tw"><table class="t"><thead><tr><th>Nome no sistema</th><th class="n">Qtd</th><th class="n">Valor no sistema</th>' + (cria ? '<th></th>' : '') + '</tr></thead><tbody>' + sem.map(function (x) { return '<tr><td>' + esc(nomeLimpo(x.n)) + '</td><td class="n">' + f0(x.q) + '</td><td class="n">' + f0(x.liq) + '</td>' + (cria ? '<td class="nowrap">' + btnCria(x) + '</td>' : '') + '</tr>'; }).join('') + '</tbody></table></div>' +
+      (cria ? '<p class="note">Cadastrar na precificação cria o procedimento com o nome do sistema e o preço médio de tabela do período, e já faz a correspondência. A ficha técnica é preenchida depois, em Precificação.</p>' : '') : '';
     if (!podeImp || !S.ui.mp.dp) return cab + semHtml + '</div>';
     var ops = [['', '— sem correspondência —']].concat((S.procs || []).slice().sort(function (a, b) { return a.n.localeCompare(b.n, 'pt-BR'); }).map(function (p) { return [p.id, nomeLimpo(p.n, 80) + ' · ' + p.o]; }));
     var COMO_ = { igual: ['mesmo nome', 'good'], auto: ['sugerido', 'info'], manual: ['definido pela TBW', 'info'], sem: ['sem ficha', 'warn'] };
     var its = X.its.slice().sort(function (a, b) { var ma = X.mapa[a.n], mb = X.mapa[b.n]; return ((ma.id ? 1 : 0) - (mb.id ? 1 : 0)) || (ma.como === 'auto' ? -1 : 0) - (mb.como === 'auto' ? -1 : 0) || b.liq - a.liq; });
     var rows = its.map(function (x, i) {
       var mp = X.mapa[x.n], c = COMO_[mp.como] || COMO_.sem;
-      return '<tr><td>' + esc(nomeLimpo(x.n)) + '<br><small class="muted">' + f0(x.q) + ' atend. · ' + R0(x.liq) + '</small></td><td>' + sel('mpdp-' + i, ops, mp.id || '', 'data-in="mpmap" data-n="' + esc(x.n) + '" style="max-width:420px"') + '</td><td><span class="chip ' + c[1] + '">' + c[0] + '</span></td></tr>';
+      return '<tr><td>' + esc(nomeLimpo(x.n)) + '<br><small class="muted">' + f0(x.q) + ' atend. · ' + R0(x.liq) + '</small></td><td>' + sel('mpdp-' + i, ops, mp.id || '', 'data-in="mpmap" data-n="' + esc(x.n) + '" style="max-width:420px"') + '</td><td><span class="chip ' + c[1] + '">' + c[0] + '</span>' + (!mp.id && cria ? ' ' + btnCria(x) : '') + '</td></tr>';
     }).join('');
     return cab + '<p class="note">A sugestão automática compara os nomes (mesoterapia conta como eletroporação, que é o nome novo na precificação). O que for escolhido aqui fica salvo, vale para todos os meses e muda também o CMV da DRE.</p>' +
       '<div class="tw max" data-keep="mpdp"><table class="t"><thead><tr><th>Nome no sistema da clínica</th><th>Procedimento na precificação</th><th></th></tr></thead><tbody>' + rows + '</tbody></table></div></div>';
   }
+  function btnCria(x) { var q = +x.q || 0, v = +x.bruto || +x.liq || 0; return '<button class="btn sm" data-act="mpcria" data-n="' + esc(x.n) + '" data-pr="' + (q > 0 ? Math.round(v / q * 100) / 100 : 0) + '">Cadastrar na precificação</button>'; }
   function salvaMapa(nome, id) {
     if (!S.canWrite) return;
     var d = Object.assign({}, S.prod.depara || {}); d.map = Object.assign({}, d.map || {}); d.map[PR.chave(nome)] = id; d.atualizadoEm = iso(); d.por = S.uid || null;
@@ -1723,6 +1727,41 @@ export function iniciarApp(rootEl, ctx) {
   /* ================= Ações ================= */
   function proc() { return procMap()[S.ui.sel]; }
   function editProc(fn) { var p = proc(); if (!p || !S.canWrite) return; fn(p); touch(); saveProcs(); later(true); }
+  function hPadrao(g) { // honorário mais comum na linha de receita (ou na clínica)
+    var todos = {}, linha = {}, best = null;
+    (S.procs || []).forEach(function (p) { if (!(p.pr > 0)) return; var k = String(+p.h || 0); todos[k] = (todos[k] || 0) + 1; if (p.g === g) linha[k] = (linha[k] || 0) + 1; });
+    var src = Object.keys(linha).length ? linha : todos;
+    Object.keys(src).forEach(function (k) { if (best === null || src[k] > src[best]) best = k; });
+    return best === null ? 0 : +best;
+  }
+  function novoProc(dados) { // procedimento cadastrado na plataforma: id próprio (pt001…) para não colidir com a planilha
+    var mx = 0, mo = 0;
+    (S.procs || []).forEach(function (p) { var m = /^pt(\d+)$/.exec(p.id); if (m) mx = Math.max(mx, +m[1]); mo = Math.max(mo, +p.o || 0); });
+    var g = dados.g || 'est';
+    var p = Object.assign({ n: 'Novo procedimento', g: g, pr: 0, h: hPadrao(g), x: 0, r: [] }, dados, { id: 'pt' + String(mx + 1).padStart(3, '0'), o: mo + 1, plat: true });
+    S.procs = S.procs || []; S.procs.push(p); touch(); saveProcs(); return p;
+  }
+  function nomesProd() { var n = {}; Object.keys(S.prod || {}).forEach(function (k) { var d = S.prod[k]; if (k !== 'depara' && d && d.itens) Object.keys(d.itens).forEach(function (x) { n[x] = 1; }); }); return Object.keys(n); }
+  function focaNome() { var el = document.getElementById('pp-n'); if (el) { el.focus(); el.select(); } }
+  function mantemPlat(b) { // ao carregar uma planilha nova, os procedimentos cadastrados na plataforma continuam
+    var plat = (S.procs || []).filter(function (p) { return p.plat; }), ins = b.ins.slice(), procs = b.procs.slice(), troca = {}, n = 0;
+    if (!plat.length) return { ins: ins, procs: procs, n: 0, troca: troca };
+    var nomes = {}, porNome = {}, im = insMap(), mi = 0, mo = 0;
+    procs.forEach(function (p) { nomes[T.semAcento(p.n)] = p.id; mo = Math.max(mo, +p.o || 0); });
+    ins.forEach(function (i) { porNome[T.semAcento(i.n)] = i.id; mi = Math.max(mi, +String(i.id).slice(1) || 0); });
+    plat.forEach(function (p) {
+      var ja = nomes[T.semAcento(p.n)];
+      if (ja) { troca[p.id] = ja; return; } // a planilha passou a ter o procedimento: vale a versão dela
+      var q = clone(p); q.o = ++mo;
+      q.r = (p.r || []).map(function (it) {
+        var old = im[it[0]]; if (!old) return null; var k = T.semAcento(old.n);
+        if (!porNome[k]) { var ni = clone(old); ni.id = 'i' + String(++mi).padStart(3, '0'); ins.push(ni); porNome[k] = ni.id; }
+        return [porNome[k], it[1]];
+      }).filter(Boolean);
+      procs.push(q); n++;
+    });
+    return { ins: ins, procs: procs, n: n, troca: troca };
+  }
   function orcAtual() { return orcDoc(ano()); }
   function editOrc(fn) { var o = orcAtual(); if (!o || !S.canWrite) return; fn(o); touch(); saveOrc(ano()); later(true); }
   function editCfg(fn) { if (!S.canWrite) return; S.cfg = S.cfg || {}; fn(S.cfg); touch(); saveCfg(); later(true); }
@@ -1757,6 +1796,36 @@ export function iniciarApp(rootEl, ctx) {
       var ins = (S.insumos || []).filter(function (i) { return i.n === nome.trim(); })[0];
       if (!ins) { toast('Escolha um insumo da lista.'); return; }
       editProc(function (p) { var ex = p.r.filter(function (it) { return it[0] === ins.id; })[0]; if (ex) ex[1] += q; else p.r.push([ins.id, q]); });
+    },
+    pnovo: function () {
+      if (!S.canWrite) return;
+      var p = novoProc({ g: S.ui.prec.g || 'est' });
+      S.ui.prec.st = ''; S.ui.prec.q = ''; S.ui.sel = p.id; S.ui.meta = null; render(); focaNome();
+    },
+    pdup: function () {
+      var o = proc(); if (!o || !S.canWrite) return;
+      var p = novoProc({ n: o.n + ' (cópia)', g: o.g, pr: o.pr, h: o.h, x: o.x, r: clone(o.r || []) });
+      S.ui.sel = p.id; S.ui.meta = null; render(); focaNome(); toast('Cópia criada como #' + p.o + '. Ajuste o nome, o preço e a ficha técnica.');
+    },
+    pdel: function () {
+      var p = proc(); if (!p || !S.canWrite) return;
+      var anos = Object.keys(S.orcs || {}).filter(function (a) { var o = S.orcs[a]; return o && o.vol && o.vol[p.id]; });
+      if (anos.length) { toast('Este procedimento está no orçamento de ' + anos.join(' e ') + '. Tire-o do orçamento antes de excluir.'); return; }
+      var R = PR.resolve(nomesProd(), S.prod.depara, S.procs), lig = Object.keys(R).filter(function (n) { return R[n].id === p.id; });
+      confirmar('Excluir ' + p.n + '?', 'O procedimento sai da precificação.' +
+        (lig.length ? ' ' + lig.length + (lig.length === 1 ? ' nome do sistema da clínica ligado a ele fica' : ' nomes do sistema da clínica ligados a ele ficam') + ' sem correspondência e o CMV desses atendimentos deixa de entrar na DRE.' : '') +
+        (p.plat ? '' : ' Ele veio da planilha de precificação: se a planilha for carregada de novo, ele volta.'), 'Excluir', function () {
+        S.procs = S.procs.filter(function (x) { return x.id !== p.id; });
+        var mp = (S.prod.depara || {}).map || {}, man = Object.keys(mp).filter(function (k) { return mp[k] === p.id; });
+        if (man.length) { var d = Object.assign({}, S.prod.depara); d.map = Object.assign({}, mp); man.forEach(function (k) { delete d.map[k]; }); d.atualizadoEm = iso(); d.por = S.uid || null; S.prod.depara = d; save('producao/depara', function () { return S.prod.depara; }, 300); }
+        S.ui.sel = null; touch(); saveProcs(); toast(p.n + ' excluído da precificação.'); render();
+      });
+    },
+    mpcria: function (b) {
+      if (!S.canWrite) return;
+      var nome = b.dataset.n, p = novoProc({ n: nomeLimpo(nome), g: classificaProcedimento(nome), pr: +b.dataset.pr || 0 });
+      salvaMapa(nome, p.id);
+      toast(nomeLimpo(nome) + ' entrou na precificação como #' + p.o + ', preço ' + R2(p.pr) + '. Falta a ficha técnica: abra o procedimento em Precificação.');
     },
     paplica: function (b) { var v = +b.dataset.v; editProc(function (p) { p.pr = v; }); toast('Preço PIX atualizado para ' + R2(v) + '.'); },
     inovo: function () {
@@ -1832,6 +1901,7 @@ export function iniciarApp(rootEl, ctx) {
     mes: function (t) { S.ui.mes = +t.value; if (S.ui.per === 'ano') S.ui.per = 'ytd'; render(); },
     pq: function (t) { S.ui.prec.q = t.value; render(); },
     pg: function (t) { S.ui.prec.g = t.value; render(); },
+    pnome: function (t) { var v = t.value.replace(/\s+/g, ' ').trim(); if (!v) { later(true); return; } editProc(function (p) { p.n = v; }); },
     ppr: function (t) { var v = Math.max(0, parseBR(t.value)); editProc(function (p) { p.pr = Math.round(v * 100) / 100; }); },
     ph: function (t) { var v = parseBR(t.value) / 100; editProc(function (p) { p.h = Math.min(0.95, Math.max(0, v)); }); },
     px: function (t) { var v = Math.max(0, parseBR(t.value)); editProc(function (p) { p.x = v; }); },
@@ -1902,14 +1972,16 @@ export function iniciarApp(rootEl, ctx) {
       toast('Lendo ' + f.name + '…');
       parseBase(f).then(function (b) {
         var go = function () {
-          S.insumos = b.ins; S.procs = b.procs; S.cfg = S.cfg || { clinica: ctx.clinica.nome, modo: 'planilha', meta: 0.35, ano: new Date().getFullYear() };
+          var M = mantemPlat(b); S.insumos = M.ins; S.procs = M.procs;
+          if (Object.keys(M.troca).length && S.prod.depara && S.prod.depara.map) { var dp = Object.assign({}, S.prod.depara); dp.map = Object.assign({}, dp.map); Object.keys(dp.map).forEach(function (k) { if (M.troca[dp.map[k]]) dp.map[k] = M.troca[dp.map[k]]; }); S.prod.depara = dp; write('producao/depara', dp); }
+          S.cfg = S.cfg || { clinica: ctx.clinica.nome, modo: 'planilha', meta: 0.35, ano: new Date().getFullYear() };
           if (b.t != null && isFinite(b.t)) S.cfg.t = b.t; if (b.c != null && isFinite(b.c)) S.cfg.c = b.c; if (b.fc) S.cfg.fc = b.fc; else delete S.cfg.fc; if (b.modo) S.cfg.modo = b.modo; S.cfg.origem = b.nome;
           touch(); write('base/insumos', { items: S.insumos, atualizadoEm: iso() }); write('base/procedimentos', { items: S.procs, atualizadoEm: iso() }); write('config/geral', S.cfg);
-          toast('Base atualizada: ' + b.procs.length + ' procedimentos e ' + b.ins.length + ' insumos.'); render();
+          toast('Base atualizada: ' + b.procs.length + ' procedimentos e ' + b.ins.length + ' insumos' + (M.n ? ', mais ' + M.n + (M.n === 1 ? ' procedimento cadastrado' : ' procedimentos cadastrados') + ' na plataforma' : '') + '.'); render();
         };
         toast(null);
         var ign = b.ignoradas.length ? ' ' + b.ignoradas.length + (b.ignoradas.length === 1 ? ' linha da aba de precificação ficou' : ' linhas da aba de precificação ficaram') + ' de fora por estarem sem nome de procedimento (#N/A): ' + b.ignoradas.map(function (x) { return x.linha; }).join(', ') + '.' : '';
-        if (S.procs) confirmar('Substituir a base de precificação?', b.nome + ' traz ' + b.procs.length + ' procedimentos e ' + b.ins.length + ' insumos. Preços, honorários, fichas técnicas e custos atuais serão substituídos.' + ign, 'Substituir base', go);
+        if (S.procs) confirmar('Substituir a base de precificação?', b.nome + ' traz ' + b.procs.length + ' procedimentos e ' + b.ins.length + ' insumos. Preços, honorários, fichas técnicas e custos atuais serão substituídos.' + ((S.procs || []).some(function (p) { return p.plat; }) ? ' Os procedimentos cadastrados na plataforma continuam (se a planilha já tiver um com o mesmo nome, vale o da planilha).' : '') + ign, 'Substituir base', go);
         else go();
       }).catch(function (e) { toast('Não foi possível importar a planilha: ' + (e && e.message || e) + '.'); });
     }
