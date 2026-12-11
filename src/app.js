@@ -374,15 +374,16 @@ export function iniciarApp(rootEl, ctx) {
         case 'o': return r.p.o; case 'n': return r.p.n; case 'g': return grupoNome(r.p.g);
         case 'pix': return r.u.E; case 'car': return r.u.I; case 'imp': return x.imp + x.tx;
         case 'cmv': return r.u.cmv; case 'csv': return x.csv; case 'mg': return x.mg; case 'mgp': return x.mgp;
+        case 'mgPix': return r.u.E > 0 ? r.u.pix.mgp : -Infinity; case 'mgCar': return r.u.I > 0 ? r.u.car.mgp : -Infinity;
       }
     }
     list.sort(function (a, b) { var A = val(a, P.sort), B = val(b, P.sort); return (typeof A === 'string' ? A.localeCompare(B, 'pt-BR') : A - B) * P.dir; });
     function th(k, n, cls) { return '<th class="' + (cls || '') + '"><button class="sort" data-act="psort" data-k="' + k + '">' + n + (P.sort === k ? (P.dir > 0 ? ' ↑' : ' ↓') : '') + '</button></th>'; }
+    var mgCel = function (x, preco) { return '<td class="n mg2' + (x.mg < 0 ? ' neg' : '') + '">' + (preco > 0 ? '<b>' + pct(x.mgp) + '</b><small>' + R2(x.mg) + '</small>' : '—') + '</td>'; };
     var body = list.map(function (r) {
-      var x = r.u[f];
       return '<tr class="click' + (S.ui.sel === r.p.id ? ' sel' : '') + '" data-act="psel" data-id="' + r.p.id + '"><td class="n muted">' + r.p.o + '</td><td class="nm"><span class="clip">' + esc(r.p.n) + '</span></td><td class="muted nowrap">' + esc(grupoNome(r.p.g)) + '</td>' +
-        '<td class="n">' + R2(r.u.E) + '</td><td class="n">' + R2(r.u.I) + '</td><td class="n">' + f2(x.imp + x.tx) + '</td><td class="n">' + f2(r.u.cmv) + '</td><td class="n">' + f2(x.csv) + '</td>' +
-        '<td class="n ' + (x.mg < 0 ? 'neg' : '') + '">' + f2(x.mg) + '</td><td class="n ' + (x.mgp < 0 ? 'neg' : '') + '">' + (r.u.E > 0 ? pct(x.mgp) : '—') + '</td><td>' + chipSt(r.st) + '</td></tr>';
+        '<td class="n">' + R2(r.u.E) + '</td><td class="n">' + R2(r.u.I) + '</td><td class="n">' + f2(r.u.cmv) + '</td>' +
+        mgCel(r.u.pix, r.u.E) + mgCel(r.u.car, r.u.I) + '<td>' + chipSt(r.st) + '</td></tr>';
     }).join('');
     function stChip(k, n, cls) { return '<button class="chip ' + cls + '" data-act="pst" data-v="' + k + '" aria-pressed="' + (P.st === k) + '">' + n + ' · ' + (k ? cnt[k] : cnt.all) + '</button>'; }
     var html = top('Precificação e margem por procedimento', esc(rows.length + ' procedimentos · base: ' + (c.origem || 'planilha da clínica') + ' · modelo ' + (c.modo === 'revisado' ? 'revisado TBW' : 'planilha v6')),
@@ -391,10 +392,10 @@ export function iniciarApp(rootEl, ctx) {
       '<div class="row">' + stChip('', 'Todos', 'info') + stChip('ok', 'Dentro da meta', 'good') + stChip('meta', 'Abaixo da meta de ' + pct(c.meta), 'warn') + stChip('neg', 'Margem negativa', 'bad') + stChip('sp', 'Sem preço', 'warn') + '</div>' +
       '<div class="spread"><div class="row"><input class="inp" id="p-busca" type="search" placeholder="Buscar procedimento" value="' + esc(P.q) + '" data-in="pq" style="width:240px">' +
       sel('p-grupo', [['', 'Todas as linhas']].concat(T.GRUPOS.map(function (g) { return [g.id, g.n]; })), P.g, 'data-in="pg" aria-label="Linha de receita"') + '</div>' +
-      '<div class="row"><span class="note">Venda no</span>' + seg('pforma', [['pix', 'PIX / dinheiro'], ['car', 'Cartão']], f) + '</div></div>' +
-      '<div class="tw max" data-keep="prec"><table class="t"><thead><tr>' + th('o', '#', 'n') + th('n', 'Procedimento') + th('g', 'Linha') + th('pix', 'Preço PIX', 'n') + th('car', 'Preço cartão', 'n') + th('imp', 'Impostos e taxas', 'n') + th('cmv', 'CMV', 'n') + th('csv', 'CSV', 'n') + th('mg', 'Margem R$', 'n') + th('mgp', 'Margem %', 'n') + '<th>Situação</th></tr></thead><tbody>' +
-      (body || '<tr><td colspan="11" class="muted">Nenhum procedimento com esses filtros.</td></tr>') + '</tbody></table></div>' +
-      '<p class="note">CMV = medicamentos, implantes, kits e materiais da ficha técnica. CSV = honorário médico, exames terceirizados, estrutura de atendimento e custo extra. Clique em um procedimento para editar nome, preço, honorário e ficha técnica, duplicar ou excluir. Procedimento novo pode ser criado do zero (Novo procedimento) ou a partir de um parecido (Duplicar).</p></div>';
+      '</div>' +
+      '<div class="tw max" data-keep="prec"><table class="t"><thead><tr>' + th('o', '#', 'n') + th('n', 'Procedimento') + th('g', 'Linha') + th('pix', 'Preço PIX', 'n') + th('car', 'Preço cartão', 'n') + th('cmv', 'CMV', 'n') + th('mgPix', 'Margem no PIX', 'n') + th('mgCar', 'Margem no cartão', 'n') + '<th>Situação</th></tr></thead><tbody>' +
+      (body || '<tr><td colspan="9" class="muted">Nenhum procedimento com esses filtros.</td></tr>') + '</tbody></table></div>' +
+      '<p class="note">Margem = preço − impostos − taxa do cartão − honorário − insumos (CMV e CSV) − custo extra, em % do preço de cada forma de pagamento. Situação: abaixo da meta pela margem no PIX; margem negativa em qualquer das duas. CMV = medicamentos, implantes, kits e materiais da ficha técnica. CSV = honorário médico, exames terceirizados, estrutura de atendimento e custo extra. Clique em um procedimento para editar nome, preço, honorário e ficha técnica, duplicar ou excluir. Procedimento novo pode ser criado do zero (Novo procedimento) ou a partir de um parecido (Duplicar).</p></div>';
     return html;
   }
 
