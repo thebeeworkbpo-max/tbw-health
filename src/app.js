@@ -47,7 +47,7 @@ export function iniciarApp(rootEl, ctx) {
       prec: { q: '', g: '', st: '', forma: 'pix', sort: 'o', dir: 1 },
       ins: { q: '', cat: '' }, sel: null, meta: null,
       dreView: 'cmp', dreBase: 'real', dreFmt: 'ambos', dfcView: 'cmp', dfcBase: 'real', open: {},
-      imp: null, impB: null, impC: null, conc: { mes: null, q: '', conta: '' }, of: { cfg: null, busy: false }, sim: { local: {}, proc: null, dur: 60 }, mp: { rk: 'maiores', top: '15', q: '', sort: 'mc', dir: -1, dp: false }, pr: { q: '', g: '', f: '', novo: null }, ch: { aba: 'geral', rk: 'melhores', top: '15', q: '', g: '', rc: '', so: '', sort: 'mcHora', dir: -1, forma: 'pix', base: null, tq: '', tso: '' }, impP: null, orcCresc: 5, modal: null, toast: null, pend: false
+      imp: null, impB: null, impC: null, conc: { mes: null, q: '', conta: '' }, of: { cfg: null, busy: false }, sim: { local: {}, proc: null, dur: 60 }, mp: { rk: 'maiores', top: '15', q: '', sort: 'mc', dir: -1, dp: false }, pr: { q: '', g: '', f: '', novo: null }, rs: null, ch: { aba: 'geral', rk: 'melhores', top: '15', q: '', g: '', rc: '', so: '', sort: 'mcHora', dir: -1, forma: 'pix', base: null, tq: '', tso: '' }, impP: null, orcCresc: 5, modal: null, toast: null, pend: false
     }
   };
   var REQ = ['config/geral', 'base/insumos', 'base/procedimentos', 'orcamento', 'realizado', 'erp/depara', 'erp/config', 'banco', 'cartao', 'conexoes/openfinance', 'simulador/config', 'producao', 'estrutura/config'];
@@ -90,7 +90,7 @@ export function iniciarApp(rootEl, ctx) {
     if (!ms.length || !cons.length && !S.procs) return '';
     var cmpC = 0, cmpU = 0;
     cons.forEach(function (m) { var r = realDoc(a, m); PR.LINHAS_CMV.forEach(function (id) { cmpC += r.cmvCompra[id] || 0; cmpU += +r.dre[id] || 0; }); });
-    return '<div class="banner info"><span><b>CMV pelo consumo.</b> ' + (cons.length ? 'De ' + listaMeses(cons) + ' o CMV é o que os procedimentos realizados usaram, pela ficha técnica: ' + R0(cmpU) + '. As compras de insumos desses meses (' + R0(cmpC) + ') ficam só no fluxo de caixa.' : '') +
+    return '<div class="banner info"><span><b>' + (visaoCliente() ? 'Medicamentos e materiais pelo consumo.' : 'CMV pelo consumo.') + '</b> ' + (cons.length ? 'De ' + listaMeses(cons) + (visaoCliente() ? ' o custo de medicamentos e materiais é o que os atendimentos realizados usaram: ' : ' o CMV é o que os procedimentos realizados usaram, pela ficha técnica: ') + R0(cmpU) + '. As compras de insumos desses meses (' + R0(cmpC) + ') ficam só no fluxo de caixa.' : '') +
       (comp.length ? ' ' + listaMeses(comp) + (comp.length === 1 ? ' está' : ' estão') + ' pela compra, porque ainda não ' + (comp.some(function (m) { var r = realDoc(a, m); return r && r.cmvCob != null; }) ? 'há procedimentos realizados suficientes ligados à precificação (mínimo ' + Math.round(PR.COB_MIN * 100) + '% do valor do mês).' : 'há procedimentos realizados importados.') : '') +
       (!PR.temFichaCMV(S.procs || [], S.insumos || []) && cons.length === 0 ? ' A ficha técnica da precificação ainda não tem insumos com custo, então o CMV segue pela compra.' : '') + '</span></div>';
   }
@@ -217,7 +217,8 @@ export function iniciarApp(rootEl, ctx) {
 
   /* ================= Roteamento ================= */
   var VIEWS = [
-    { id: 'visao', n: 'Desempenho', sec: 'Gestão', ic: '<path d="M4 19V9M10 19V5M16 19v-7M22 19H2"/>' },
+    { id: 'resumo', n: 'Resumo do mês', sec: 'Gestão', ic: '<path d="M6 3h9l4 4v14H6z"/><path d="M9.5 11h6M9.5 14.5h6M9.5 18h4"/>' },
+    { id: 'visao', n: 'Desempenho', ic: '<path d="M4 19V9M10 19V5M16 19v-7M22 19H2"/>' },
     { id: 'dre', n: 'DRE', ic: '<path d="M4 6h16M4 12h10M4 18h13"/>' },
     { id: 'dfc', n: 'Fluxo de caixa', ic: '<path d="M3 15c3-6 6 6 9 0s6-6 9 0"/><path d="M3 9h4M17 9h4"/>' },
     { id: 'orcamento', n: 'Planejamento', ic: '<rect x="3" y="5" width="18" height="16" rx="2"/><path d="M3 10h18M8 3v4M16 3v4"/>' },
@@ -232,12 +233,16 @@ export function iniciarApp(rootEl, ctx) {
     { id: 'admin', n: 'Administração', sec: 'TBW', ic: '<circle cx="12" cy="8" r="3.5"/><path d="M5 20c1-4 4-6 7-6s6 2 7 6"/>' }
   ];
   /* Visão do cliente: o dono da clínica vê resultados e preços, sem as telas internas da TBW (conexões, conciliação, premissas, insumos, administração). */
-  var CLIENTE_VIEWS = ['visao', 'dre', 'dfc', 'orcamento', 'sim', 'custohora', 'precificacao'];
+  var CLIENTE_VIEWS = ['resumo', 'visao', 'dre', 'dfc', 'orcamento', 'sim', 'custohora', 'precificacao'];
   function visaoCliente() { return ctx.papel === 'cliente' || !!S.ui.comoCliente; }
-  function podeVer(id) { if (id === 'admin') return !!ctx.isAdmin && !visaoCliente(); return !visaoCliente() || CLIENTE_VIEWS.indexOf(id) >= 0; }
+  function podeVer(id) {
+    if (id === 'admin') return !!ctx.isAdmin && !visaoCliente();
+    if (id === 'orcamento' && visaoCliente() && S.ready && !temOrcamento(ano())) return false; // sem orçamento, o cliente não vê uma tela vazia
+    return !visaoCliente() || CLIENTE_VIEWS.indexOf(id) >= 0;
+  }
   function route() {
     var h = (location.hash || '').replace('#', '');
-    S.ui.view = VIEWS.some(function (v) { return v.id === h && podeVer(v.id); }) ? h : (ctx.clinica ? 'visao' : (podeVer('admin') ? 'admin' : 'visao'));
+    S.ui.view = VIEWS.some(function (v) { return v.id === h && podeVer(v.id); }) ? h : (ctx.clinica ? (visaoCliente() ? 'resumo' : 'visao') : (podeVer('admin') ? 'admin' : 'visao'));
   }
   window.addEventListener('hashchange', function () { route(); if (S.ui.view !== 'precificacao') S.ui.sel = null; render(); window.scrollTo(0, 0); });
 
@@ -332,6 +337,7 @@ export function iniciarApp(rootEl, ctx) {
       case 'erp': return vErp();
       case 'conc': return vConc();
       case 'sim': return vSim();
+      case 'resumo': return vResumo();
       case 'custohora': return vCustoHora();
       case 'premissas': return vPrem();
       default: return vVisao();
@@ -386,7 +392,7 @@ export function iniciarApp(rootEl, ctx) {
         mgCel(r.u.pix, r.u.E) + mgCel(r.u.car, r.u.I) + '<td>' + chipSt(r.st) + '</td></tr>';
     }).join('');
     function stChip(k, n, cls) { return '<button class="chip ' + cls + '" data-act="pst" data-v="' + k + '" aria-pressed="' + (P.st === k) + '">' + n + ' · ' + (k ? cnt[k] : cnt.all) + '</button>'; }
-    var html = top('Precificação e margem por procedimento', esc(rows.length + ' procedimentos · base: ' + (c.origem || 'planilha da clínica') + ' · modelo ' + (c.modo === 'revisado' ? 'revisado TBW' : 'planilha v6')),
+    var html = top('Precificação e margem por procedimento', esc(visaoCliente() ? rows.length + ' procedimentos da tabela da clínica' : rows.length + ' procedimentos · base: ' + (c.origem || 'planilha da clínica') + ' · modelo ' + (c.modo === 'revisado' ? 'revisado TBW' : 'planilha v6')),
       '<button class="btn" data-act="pnovo"' + dis() + '>Novo procedimento</button><button class="btn" data-act="exp-prec">Exportar Excel</button>') +
       '<div class="view">' + roBanner() +
       '<div class="row">' + stChip('', 'Todos', 'info') + stChip('ok', 'Dentro da meta', 'good') + stChip('meta', 'Abaixo da meta de ' + pct(c.meta), 'warn') + stChip('neg', 'Margem negativa', 'bad') + stChip('sp', 'Sem preço', 'warn') + '</div>' +
@@ -395,7 +401,7 @@ export function iniciarApp(rootEl, ctx) {
       '</div>' +
       '<div class="tw max" data-keep="prec"><table class="t"><thead><tr>' + th('o', '#', 'n') + th('n', 'Procedimento') + th('g', 'Linha') + th('pix', 'Preço PIX', 'n') + th('car', 'Preço cartão', 'n') + th('cmv', 'CMV', 'n') + th('mgPix', 'Margem no PIX', 'n') + th('mgCar', 'Margem no cartão', 'n') + '<th>Situação</th></tr></thead><tbody>' +
       (body || '<tr><td colspan="9" class="muted">Nenhum procedimento com esses filtros.</td></tr>') + '</tbody></table></div>' +
-      '<p class="note">Margem = preço − impostos − taxa do cartão − honorário − insumos (CMV e CSV) − custo extra, em % do preço de cada forma de pagamento. Situação: abaixo da meta pela margem no PIX; margem negativa em qualquer das duas. CMV = medicamentos, implantes, kits e materiais da ficha técnica. CSV = honorário médico, exames terceirizados, estrutura de atendimento e custo extra. Clique em um procedimento para editar nome, preço, honorário e ficha técnica, duplicar ou excluir. Procedimento novo pode ser criado do zero (Novo procedimento) ou a partir de um parecido (Duplicar).</p></div>';
+      (visaoCliente() ? '<p class="note">Margem = o que sobra do preço depois de impostos, taxa do cartão, honorário e insumos, em % do preço de cada forma de pagamento. CMV = medicamentos e materiais usados no procedimento. Clique em um procedimento para ver a conta completa.</p></div>' : '<p class="note">Margem = preço − impostos − taxa do cartão − honorário − insumos (CMV e CSV) − custo extra, em % do preço de cada forma de pagamento. Situação: abaixo da meta pela margem no PIX; margem negativa em qualquer das duas. CMV = medicamentos, implantes, kits e materiais da ficha técnica. CSV = honorário médico, exames terceirizados, estrutura de atendimento e custo extra. Clique em um procedimento para editar nome, preço, honorário e ficha técnica, duplicar ou excluir. Procedimento novo pode ser criado do zero (Novo procedimento) ou a partir de um parecido (Duplicar).</p></div>');
     return html;
   }
 
@@ -588,9 +594,35 @@ export function iniciarApp(rootEl, ctx) {
   function kpi(lb, vl, sb, cls) { return '<div class="kpi ' + (cls || '') + '"><div class="lb">' + lb + '</div><div class="vl">' + vl + '</div><div class="sb">' + (sb || '') + '</div></div>'; }
 
   /* ================= DRE e DFC ================= */
+  /* Base de comparação: o orçado quando existe; sem orçamento, o mesmo período do ano anterior (se houver realizado em
+     todos os meses) ou, na visão de um mês, o mês anterior; senão nenhuma. */
+  function temOrcamento(a) {
+    var R = O(a); return !!orcDoc(a) && T.DRE_LEAVES.some(function (id) { return (R.dre[id] || []).some(function (v) { return Math.abs(+v || 0) >= 1; }); });
+  }
+  function baseComp(a) {
+    var ix = idxs(), key = S.ver + '|' + a + '|' + ix.join(','); if (memo.bcK === key) return memo.bc;
+    var r;
+    if (temOrcamento(a)) r = { tipo: 'orc', nome: 'Orçado', curto: 'orçado', aba: 'Orçado × realizado' };
+    else {
+      var ant = realSerie(a - 1, 'dre');
+      if (ix.every(function (m) { return ant.has[m]; })) r = { tipo: 'ant', nome: String(a - 1), curto: String(a - 1), aba: 'Realizado × ' + (a - 1), dre: ant, dfc: realSerie(a - 1, 'dfc') };
+      else if (ix.length === 1) {
+        var m0 = ix[0], pa = m0 ? a : a - 1, pm = m0 ? m0 - 1 : 11;
+        if (realDoc(pa, pm)) {
+          var mk = function (kind) { var leaves = kind === 'dre' ? T.DRE_LEAVES : T.DFC_LEAVES, v = {}, has = []; leaves.forEach(function (id) { v[id] = T.z12(); }); for (var m = 0; m < 12; m++) { var d = realDoc(m ? a : a - 1, m ? m - 1 : 11); has[m] = !!d; if (d) leaves.forEach(function (id) { v[id][m] = +((d[kind] || {})[id] || 0); }); } return { v: v, has: has }; };
+          r = { tipo: 'mesant', nome: 'Mês anterior', curto: 'mês anterior', aba: 'Realizado × mês anterior', dre: mk('dre'), dfc: mk('dfc') };
+        }
+      }
+      if (!r) r = { tipo: null, nome: '', curto: '', aba: 'Realizado' };
+    }
+    memo.bc = r; memo.bcK = key; return r;
+  }
   function dadosDem(kind, a) {
-    var o = orcDoc(a), R = O(a), orcS = kind === 'dre' ? R.dre : R.dfc, real = realSerie(a, kind);
-    return { o: o, orcS: orcS, real: real };
+    var o = orcDoc(a), R = O(a), B = baseComp(a), real = realSerie(a, kind), orcS;
+    if (B.tipo === 'orc') orcS = kind === 'dre' ? R.dre : R.dfc;
+    else if (B.tipo) orcS = B[kind].v;
+    else { orcS = {}; (kind === 'dre' ? T.DRE_LEAVES : T.DFC_LEAVES).forEach(function (id) { orcS[id] = T.z12(); }); }
+    return { o: o, orcS: orcS, real: real, base: B };
   }
   function fecha(kind, leaves, si) { return kind === 'dre' ? T.fechaDRE(leaves) : T.fechaDFC(leaves, si); }
   function siAte(kind, a, m0, base) { // saldo inicial do mês m0
@@ -610,11 +642,16 @@ export function iniciarApp(rootEl, ctx) {
     var faltam = ix.filter(function (m) { return !d.real.has[m]; });
     var sub = kind === 'dre' ? 'Regime de competência · orçado do planejamento, realizado do ERP' : 'Regime de caixa (método direto) · orçado do planejamento, realizado do ERP';
     if (kind !== 'dre' && vw === 'proc') vw = 'cmp';
-    var abas = [['cmp', 'Orçado × realizado'], ['mensal', 'Mês a mês']].concat(kind === 'dre' ? [['proc', 'Margem por procedimento']] : []);
-    var ctl = anoCtl() + (vw === 'cmp' || vw === 'proc' ? perCtl() : '') + seg(viewK, abas, vw) + '<button class="btn" data-act="exp-' + (vw === 'proc' ? 'mproc' : kind) + '">Exportar Excel</button>';
+    var B = d.base, semBase = !B.tipo;
+    if (kind === 'dre' && visaoCliente() && !S.ui.dreViewSet) vw = 'res';
+    if (kind !== 'dre' && vw === 'res') vw = 'cmp';
+    var abas = (kind === 'dre' ? [['res', 'Resumida']] : []).concat([['cmp', kind === 'dre' && B.tipo ? B.aba : kind === 'dre' ? 'Detalhada' : B.aba], ['mensal', 'Mês a mês']]).concat(kind === 'dre' ? [['proc', 'Margem por procedimento']] : []);
+    if (visaoCliente()) sub = kind === 'dre' ? 'Resultado pelo mês em que o atendimento aconteceu' : 'Dinheiro que entrou e saiu, pela data do pagamento';
+    var ctl = anoCtl() + (vw === 'cmp' || vw === 'proc' || vw === 'res' ? perCtl() : '') + seg(viewK, abas, vw) + '<button class="btn" data-act="exp-' + (vw === 'proc' ? 'mproc' : kind) + '">Exportar Excel</button>';
     if (vw === 'proc') sub = 'A DRE do período distribuída pelos procedimentos realizados no sistema da clínica';
     var html = top(nome + ' · ' + a, sub, ctl) + '<div class="view">' + bannerEx();
     if (vw === 'proc') return html + vMargemProc() + '</div>';
+    if (vw === 'res') return html + vDreRes(a, d, ix, ixR) + '</div>';
     if (kind === 'dre') html += notaCMV(a, vw === 'mensal' ? range(0, 11).filter(function (m) { return d.real.has[m]; }) : ixR);
     if (!d.o && !d.real.has.some(Boolean)) return html + '<div class="card empty"><h2>Sem orçamento e sem realizado para ' + a + '</h2><p class="note">' + (visaoCliente() ? 'A TBW ainda não lançou o orçamento nem o realizado deste ano. Escolha outro ano no seletor acima.' : 'Monte o orçamento no Planejamento ou importe o realizado na Integração ERP.') + '</p>' + (visaoCliente() ? '' : '<div class="row"><a class="btn pri" href="#orcamento">Abrir planejamento</a><a class="btn" href="#erp">Importar do ERP</a></div>') + '</div></div>';
     if (vw === 'cmp') {
@@ -622,18 +659,19 @@ export function iniciarApp(rootEl, ctx) {
       var FO = fecha(kind, T.somaMeses(d.orcS, ix), siO), FR = fecha(kind, T.somaMeses(d.real.v, ixR), siR);
       var base = kind === 'dre' ? 'rb' : 'ent';
       var rows = defs.map(function (l) {
-        if (kind === 'dfc' && l.id === 'si') { return linhaCmp(l, FO.si, FR.si, null, null); }
-        var vo = FO[l.id], vr = ixR.length ? FR[l.id] : null;
-        var out = linhaCmp(l, vo, vr, FO[base], FR[base], kind);
+        if (kind === 'dfc' && l.id === 'si') { return linhaCmp(l, B.tipo === 'orc' ? FO.si : null, FR.si, null, null, kind, semBase); }
+        var vo = l.k === 'saldo' && B.tipo !== 'orc' ? null : FO[l.id], vr = ixR.length ? FR[l.id] : null;
+        var out = linhaCmp(l, vo, vr, FO[base], FR[base], kind, semBase);
         if (l.k === 'leaf' && S.ui.open[kind + l.id] && ixR.length) out += detRows(kind, a, l, ixR);
         return out;
       }).join('');
-      html += (faltam.length && S.ui.per !== 'mes' && ixR.length ? '<p class="note">Realizado disponível em ' + ixR.length + ' de ' + ix.length + ' meses do período (' + ixR.map(mesNome).join(', ') + '). O orçado considera todos os meses do período.</p>' : '') +
+      html += (faltam.length && S.ui.per !== 'mes' && ixR.length ? '<p class="note">Realizado disponível em ' + ixR.length + ' de ' + ix.length + ' meses do período (' + ixR.map(mesNome).join(', ') + ').' + (B.tipo === 'orc' ? ' O orçado considera todos os meses do período.' : '') + '</p>' : '') +
         (!ixR.length ? '<div class="banner"><span>Não há realizado importado para ' + esc(perLabel()) + '. A coluna realizado fica vazia até ' + (visaoCliente() ? 'a TBW lançar o mês.</span>' : 'a importação do ERP.</span><a class="btn sm" href="#erp">Importar</a>') + '</div>' : '') +
-        '<div class="tw"><table class="t dem"><thead><tr><th>' + esc(perLabel()) + '</th><th class="n">Orçado</th><th class="n">' + (kind === 'dre' ? '% RB' : '') + '</th><th class="n">Realizado</th><th class="n">' + (kind === 'dre' ? '% RB' : '') + '</th><th class="n">Variação R$</th><th class="n">Variação %</th><th></th></tr></thead><tbody>' + rows + '</tbody></table></div>' +
-        '<p class="note">' + (kind === 'dre' ? 'Custos e deduções aparecem com sinal negativo. Variação verde é favorável ao resultado. Clique numa linha para ver as categorias do ERP que a compõem.' : 'Saídas aparecem com sinal negativo. Clique numa linha para ver as categorias do ERP que a compõem.') + '</p>';
+        '<div class="tw"><table class="t dem"><thead><tr><th>' + esc(perLabel()) + '</th>' + (semBase ? '' : '<th class="n">' + esc(B.nome) + '</th><th class="n">' + (kind === 'dre' ? '% RB' : '') + '</th>') + '<th class="n">Realizado</th><th class="n">' + (kind === 'dre' ? '% RB' : '') + '</th>' + (semBase ? '' : '<th class="n">Variação R$</th><th class="n">Variação %</th><th></th>') + '</tr></thead><tbody>' + rows + '</tbody></table></div>' +
+        '<p class="note">' + (semBase ? (temOrcamento(a) ? '' : 'Ainda não há orçamento para ' + a + (B.tipo === null && S.ui.per !== 'mes' ? ' nem realizado do mesmo período de ' + (a - 1) : '') + ' para comparar. ') : B.tipo !== 'orc' ? 'Sem orçamento para ' + a + ': a comparação é com ' + (B.tipo === 'ant' ? 'o mesmo período de ' + (a - 1) : 'o mês anterior') + '. ' : '') +
+        (kind === 'dre' ? 'Custos e deduções aparecem com sinal negativo.' + (semBase ? '' : ' Variação verde é favorável ao resultado.') + ' Passe o mouse no nome de uma linha para ver o que ela quer dizer; clique para ver as categorias do ERP que a compõem.' : 'Saídas aparecem com sinal negativo. Clique numa linha para ver as categorias do ERP que a compõem.') + '</p>';
     } else {
-      var b = S.ui[baseK];
+      var b = semBase ? 'real' : S.ui[baseK];
       var siBase = T.num(d.o && d.o.saldoInicial);
       var cols = range(0, 11).map(function (m) {
         var fo = fecha(kind, T.somaMeses(d.orcS, [m]), siAte(kind, a, m, 'orc')), fr = d.real.has[m] ? fecha(kind, T.somaMeses(d.real.v, [m]), siAte(kind, a, m, 'real')) : null;
@@ -672,26 +710,69 @@ export function iniciarApp(rootEl, ctx) {
           if (b === 'var') { var to = T.exibe(l, totOR[l.id]); tp = to ? tv / Math.abs(to) : null; }
           else { var tb = rbDe(b === 'orc' ? totO : totR); tp = tb ? tv / tb : null; }
         }
-        return '<tr class="' + cls + '"><td class="stick">' + esc(l.n) + '</td>' + tds + cel(tv, tp, '', true) + '</tr>';
+        return '<tr class="' + cls + '"><td class="stick' + (GLOSS[l.id] ? ' gl' : '') + '"' + (GLOSS[l.id] ? ' data-tip="' + esc(GLOSS[l.id]) + '"' : '') + '>' + esc(l.n) + '</td>' + tds + cel(tv, tp, '', true) + '</tr>';
       }).join('');
-      html += '<div class="row">' + seg(baseK, [['real', 'Realizado'], ['orc', 'Orçado'], ['var', 'Variação (real − orçado)']], b) +
+      html += '<div class="row">' + (semBase ? '' : seg(baseK, [['real', 'Realizado'], ['orc', B.nome], ['var', 'Variação (real − ' + B.curto + ')']], b)) +
         (kind === 'dre' ? seg('dreFmt', [['ambos', 'R$ e %'], ['rs', 'Só R$'], ['av', b === 'var' ? 'Só variação %' : 'Só %']], fmt) + '<span class="note">' + (b === 'var' ? '% = variação sobre o orçado' : '% = participação na receita bruta do mês') + '</span>' : '') + '</div>' +
         '<div class="tw" data-keep="dem-' + kind + '"><table class="t dem"><thead><tr><th class="stick">R$</th>' + mh + '<th class="n">' + (b === 'orc' ? 'Ano' : 'Acumulado real') + '</th></tr></thead><tbody>' + body + '</tbody></table></div>' +
         (b !== 'orc' ? '<p class="note">* mês sem realizado importado. O total acumulado soma só os meses com realizado' + (b === 'var' ? ' e compara com o orçado desses mesmos meses' : '') + '.</p>' : '');
     }
     return html + '</div>';
   }
-  function linhaCmp(l, vo, vr, baseO, baseR, kind) {
-    var dO = l.k === 'saldo' ? vo : T.exibe(l, vo), dR = vr == null ? null : (l.k === 'saldo' ? vr : T.exibe(l, vr));
-    var diff = dR == null ? null : dR - dO, vp = diff == null || !dO ? null : diff / Math.abs(dO);
-    var fav = dR == null ? null : T.favoravel(l, vo, vr);
+  function linhaCmp(l, vo, vr, baseO, baseR, kind, semBase) {
+    var dO = vo == null ? null : l.k === 'saldo' ? vo : T.exibe(l, vo), dR = vr == null ? null : (l.k === 'saldo' ? vr : T.exibe(l, vr));
+    var diff = dR == null || dO == null ? null : dR - dO, vp = diff == null || !dO ? null : diff / Math.abs(dO);
+    var fav = dR == null || dO == null ? null : T.favoravel(l, vo, vr);
     var chip = '';
     if (vp != null && Math.abs(vp) >= 0.1 && Math.abs(diff) >= 500 && l.k !== 'saldo') chip = '<span class="chip ' + (fav ? 'good' : 'bad') + '">' + (fav ? 'favorável' : 'atenção') + '</span>';
     var drill = l.k === 'leaf' && dR != null ? ' drill' + (S.ui.open[kind + l.id] ? ' open' : '') : '';
-    var avO = kind === 'dre' && baseO ? pct(dO / baseO) : '', avR = kind === 'dre' && baseR && dR != null ? pct(dR / baseR) : '';
-    return '<tr class="lv-' + l.k + drill + '"' + (drill ? ' data-act="drill" data-id="' + kind + l.id + '"' : '') + '><td>' + esc(l.n) + '</td><td class="n">' + f0(dO) + '</td><td class="n av">' + avO + '</td><td class="n">' + (dR == null ? '—' : f0(dR)) + '</td><td class="n av">' + avR + '</td>' +
+    var avO = kind === 'dre' && baseO && dO != null ? pct(dO / baseO) : '', avR = kind === 'dre' && baseR && dR != null ? pct(dR / baseR) : '';
+    var gl = GLOSS[l.id], nm = '<td' + (gl ? ' class="gl" data-tip="' + esc(gl) + '"' : '') + '>' + esc(l.n) + '</td>';
+    if (semBase) return '<tr class="lv-' + l.k + drill + '"' + (drill ? ' data-act="drill" data-id="' + kind + l.id + '"' : '') + '>' + nm + '<td class="n">' + (dR == null ? '—' : f0(dR)) + '</td><td class="n av">' + avR + '</td></tr>';
+    return '<tr class="lv-' + l.k + drill + '"' + (drill ? ' data-act="drill" data-id="' + kind + l.id + '"' : '') + '>' + nm + '<td class="n">' + f0(dO) + '</td><td class="n av">' + avO + '</td><td class="n">' + (dR == null ? '—' : f0(dR)) + '</td><td class="n av">' + avR + '</td>' +
       '<td class="n ' + (diff == null || Math.abs(diff) < 0.5 ? '' : fav ? 'pos' : 'neg') + '">' + (diff == null ? '—' : f0(diff)) + '</td><td class="n ' + (vp == null ? '' : fav ? 'pos' : 'neg') + '">' + (vp == null ? '—' : pct(vp)) + '</td><td>' + chip + '</td></tr>';
   }
+  function vDreRes(a, d, ix, ixR) {
+    var B = d.base, FR = T.fechaDRE(T.somaMeses(d.real.v, ixR)), FO = T.fechaDRE(T.somaMeses(d.orcS, B.tipo === 'orc' ? ix : ixR.length ? ixR : ix));
+    if (!ixR.length) return '<div class="card empty"><h2>Sem realizado em ' + esc(perLabel()) + '</h2><p class="note">' + (visaoCliente() ? 'O resultado aparece quando a TBW lançar o mês.' : 'Importe o realizado em Conexões.') + '</p></div>';
+    var fin = function (D) { return D.dep + D.fin_desp - D.fin_rec + D.ir; };
+    var L = [['Faturamento', function (D) { return D.rb; }, 1, 'Tudo o que foi vendido no período'], ['Impostos, taxas e devoluções', function (D) { return D.ded; }, -1, 'Impostos sobre o faturamento, taxas de cartão e devoluções'],
+      ['Custos dos atendimentos', function (D) { return D.cmv + D.csv; }, -1, 'Medicamentos, materiais, honorários e equipe que atende'], ['Margem de contribuição', function (D) { return D.mc; }, 0, 'O que sobra das vendas para pagar a estrutura da clínica'],
+      ['Despesas da clínica', function (D) { return D.dop; }, -1, 'Pessoal, aluguel, sistemas, marketing e manutenção'], ['Resultado operacional', function (D) { return D.ebitda; }, 0, 'Antes de juros, depreciação e imposto sobre o lucro (EBITDA)'],
+      ['Juros, depreciação e impostos sobre o lucro', fin, -1, 'Despesas financeiras, desgaste de equipamentos e IR/CSLL'], ['Resultado líquido', function (D) { return D.res; }, 2, 'O que sobrou no período depois de tudo']];
+    var rows = L.map(function (l) {
+      var vr = l[1](FR), vo = l[1](FO), sg = l[2] < 0 ? -1 : 1, dr = sg * vr, dO = sg * vo, pr = FR.rb ? vr / FR.rb : null;
+      if (l[2] === -1 && Math.abs(vr) < 1 && Math.abs(vo) < 1 && l[0].indexOf('Juros') === 0) return '';
+      var diff = dr - dO, fav = diff >= 0, vp = dO ? diff / Math.abs(dO) : null;
+      var bar = pr != null && l[2] !== 1 ? '<span class="rsd-bar' + (l[2] < 0 ? ' c' : vr < 0 ? ' n' : ' t') + '"><i style="width:' + Math.min(100, Math.abs(pr) * 100).toFixed(1) + '%"></i></span>' : '';
+      return '<tr class="' + (l[2] === 0 ? 'lv-sum' : l[2] === 2 ? 'lv-tot' : '') + '"><td><b>' + (l[2] < 0 ? '(−) ' : l[2] === 0 || l[2] === 2 ? '(=) ' : '') + l[0] + '</b><small>' + l[3] + '</small></td>' +
+        '<td class="n rsd-v' + (dr < 0 ? ' neg' : '') + '">' + R0(dr) + '</td><td class="n rsd-p">' + (pr == null ? '—' : pct(Math.abs(pr))) + bar + '</td>' +
+        (B.tipo ? '<td class="n">' + R0(dO) + '</td><td class="n ' + (Math.abs(diff) < 0.5 ? '' : fav ? 'pos' : 'neg') + '">' + (vp == null ? '—' : (diff >= 0 ? '+' : '') + pct(vp)) + '</td>' : '') + '</tr>';
+    }).join('');
+    return '<div class="grid g-21"><div class="card"><header><div><h2>Resultado ' + esc(perLabel().replace(/^Acumulado /, 'de ')) + '</h2><p>A DRE em oito linhas' + (B.tipo ? ', comparada com ' + (B.tipo === 'orc' ? 'o orçado' : B.tipo === 'ant' ? 'o mesmo período de ' + (a - 1) : 'o mês anterior') : '') + '</p></div>' +
+      '<button class="btn" data-act="dreView" data-v="cmp">Ver DRE detalhada</button></header>' +
+      '<div class="tw"><table class="t dem rsd"><thead><tr><th></th><th class="n">Realizado</th><th class="n">% do faturamento</th>' + (B.tipo ? '<th class="n">' + esc(B.nome) + '</th><th class="n">Variação</th>' : '') + '</tr></thead><tbody>' + rows + '</tbody></table></div>' +
+      (ixR.length < ix.length ? '<p class="note">Realizado em ' + ixR.length + ' de ' + ix.length + ' meses do período (' + listaMeses(ixR) + ').</p>' : '') + '</div>' +
+      '<div class="card"><header><div><h2>De cada R$ 100 faturados</h2><p>Para onde foi o dinheiro das vendas</p></div></header>' + cem(FR) + '</div></div>';
+  }
+  var GLOSS = {
+    rb: 'Tudo o que foi vendido no período, antes de impostos.',
+    ded: 'Impostos sobre o faturamento, taxas de cartão e devoluções.',
+    rl: 'Faturamento depois de impostos, taxas e devoluções.',
+    cmv: 'CMV: custo dos medicamentos, implantes e materiais usados nos atendimentos, pela ficha técnica de cada procedimento realizado.',
+    csv: 'CSV: custo dos serviços prestados — honorários médicos, exames terceirizados e equipe que atende diretamente.',
+    mc: 'O que sobra das vendas depois dos custos diretos dos atendimentos. É o que paga a estrutura da clínica.',
+    dop: 'Despesas da estrutura: pessoal, aluguel, sistemas, marketing, manutenção e demais gastos fixos.',
+    ebitda: 'EBITDA: resultado da operação, antes de juros, depreciação e imposto sobre o lucro.',
+    dep: 'Desgaste de equipamentos e obras ao longo do tempo. Não sai do caixa no mês.',
+    res: 'O que sobrou no período depois de todos os custos, despesas e impostos.',
+    ent: 'Todo o dinheiro que entrou no caixa no período.',
+    sai: 'Todo o dinheiro que saiu para pagar a operação da clínica.',
+    fco: 'Quanto a operação gerou de caixa: entradas menos saídas da operação.',
+    inv: 'Compras de equipamentos, obras e instalações.',
+    fcf: 'Empréstimos tomados ou pagos e retiradas dos sócios.',
+    'var': 'Quanto o caixa aumentou ou diminuiu no período.'
+  };
   function detRows(kind, a, l, ixR) {
     var agg = {};
     ixR.forEach(function (m) { var d = realDoc(a, m); var det = d && d.det && d.det[kind] && d.det[kind][l.id]; if (det) Object.keys(det).forEach(function (c) { agg[c] = (agg[c] || 0) + det[c]; }); });
@@ -712,7 +793,7 @@ export function iniciarApp(rootEl, ctx) {
     X.mapa = PR.resolve(X.its.map(function (x) { return x.n; }), S.prod.depara, S.procs || []);
     return X;
   }
-  function nomeLimpo(n, max) { var s = String(n).replace(/\*/g, '').replace(/\s+/g, ' ').trim(); return max && s.length > max ? s.slice(0, max - 1) + '…' : s; }
+  function nomeLimpo(n, max) { var s = String(n).replace(/\*/g, '').replace(/\s+/g, ' ').trim().replace(/^novo\s+/i, '').replace(/\(\s+/g, '(').replace(/\s+\)/g, ')'); return max && s.length > max ? s.slice(0, max - 1) + '…' : s; }
   function tipMP(r) {
     return nomeLimpo(r.n) + (r.sem ? '\nSem ficha na precificação' : PR.chave(r.n) !== PR.chave(r.proc) ? '\nNa precificação: ' + nomeLimpo(r.proc, 60) : '') +
       '\nNo sistema: ' + f0(r.q) + (r.q === 1 ? ' atendimento' : ' atendimentos') + ' · ' + R0(r.liq) +
@@ -918,11 +999,13 @@ export function iniciarApp(rootEl, ctx) {
     var DO = T.fechaDRE(T.somaMeses(dre.orcS, ix)), DR = T.fechaDRE(T.somaMeses(dre.real.v, ixR));
     var siO = siAte('dfc', a, ix[0], 'orc'), siR = siAte('dfc', a, ix[0], 'real');
     var FO = T.fechaDFC(T.somaMeses(dfc.orcS, ix), siO), FR = T.fechaDFC(T.somaMeses(dfc.real.v, ix.filter(function (m) { return dfc.real.has[m]; })), siR);
+    var B = dre.base, nB = B.nome;
     function tile(lb, lid, fo, fr, fmtv, extra) {
       var l = T.DRE_BY[lid] || T.DFC_BY[lid] || { k: 'tot', s: 1 }, vo = fo, vr = temR ? fr : null;
+      if (!B.tipo || (lid === 'sf' && B.tipo !== 'orc')) return '<div class="kpi"><div class="lb">' + lb + '</div><div class="vl">' + (vr == null ? '—' : fmtv(vr)) + '</div><div class="sb">' + (extra || (vr == null ? 'sem realizado' : esc(perLabel()))) + '</div></div>';
       var d = vr == null ? null : vr - vo, vp = d == null || !vo ? null : d / Math.abs(vo), fav = vr == null ? null : (l.k === 'leaf' || l.k === 'sum' ? l.s * d >= 0 : d >= 0);
       return '<div class="kpi ' + (vr == null ? '' : fav ? 'good' : 'bad') + '"><div class="lb">' + lb + '</div><div class="vl">' + (vr == null ? fmtv(vo) : fmtv(vr)) + '</div><div class="sb">' +
-        (vr == null ? 'Orçado · sem realizado' : 'Orçado ' + fmtv(vo) + (vp != null ? ' <span class="chip ' + (fav ? 'good' : 'bad') + '">' + (d >= 0 ? '+' : '') + pct(vp) + '</span>' : '')) + (extra ? ' · ' + extra : '') + '</div></div>';
+        (vr == null ? nB + ' · sem realizado' : nB + ' ' + fmtv(vo) + (vp != null ? ' <span class="chip ' + (fav ? 'good' : 'bad') + '">' + (d >= 0 ? '+' : '') + pct(vp) + '</span>' : '')) + (extra ? ' · ' + extra : '') + '</div></div>';
     }
     var mcp = temR ? (DR.rb ? DR.mc / DR.rb : 0) : (DO.rb ? DO.mc / DO.rb : 0), ebp = temR ? (DR.rb ? DR.ebitda / DR.rb : 0) : (DO.rb ? DO.ebitda / DO.rb : 0);
     var kp = '<div class="kpis">' + tile('Receita bruta', 'rb', DO.rb, DR.rb, R0) + tile('Margem de contribuição', 'mc', DO.mc, DR.mc, R0, pct(mcp) + ' da receita') + tile('EBITDA', 'ebitda', DO.ebitda, DR.ebitda, R0, 'margem ' + pct(ebp)) +
@@ -934,7 +1017,11 @@ export function iniciarApp(rootEl, ctx) {
     // desvios
     var desv = T.DRE_LEAVES.map(function (id) { var l = T.DRE_BY[id], o = DO[id], r = DR[id], d = r - o; return { l: l, o: o, r: r, d: d, fav: T.favoravel(l, o, r) }; })
       .filter(function (x) { return Math.abs(x.d) >= 1; }).sort(function (x, y) { return Math.abs(y.d) - Math.abs(x.d); }).slice(0, 7);
-    var desvHtml = temR ? '<table class="t"><thead><tr><th>Linha</th><th class="n">Orçado</th><th class="n">Realizado</th><th class="n">Variação</th></tr></thead><tbody>' + desv.map(function (x) {
+    var desvTit = B.tipo === 'orc' ? 'Maiores desvios da DRE' : B.tipo ? 'Maiores variações · ' + B.curto : 'Para onde vai o faturamento';
+    if (!B.tipo) desv = T.DRE_LEAVES.filter(function (id) { return T.DRE_BY[id].s < 0 && DR[id] >= 1; }).map(function (id) { return { l: T.DRE_BY[id], r: DR[id] }; }).sort(function (x, y) { return y.r - x.r; }).slice(0, 7);
+    var desvHtml = temR && !B.tipo ? '<table class="t"><thead><tr><th>Para onde foi</th><th class="n">Realizado</th><th class="n">% do faturamento</th></tr></thead><tbody>' + desv.map(function (x) {
+      return '<tr><td' + (GLOSS[x.l.id] ? ' data-tip="' + esc(GLOSS[x.l.id]) + '"' : '') + '>' + esc(x.l.n) + '</td><td class="n">' + f0(x.r) + '</td><td class="n">' + (DR.rb ? pct(x.r / DR.rb) : '—') + '</td></tr>';
+    }).join('') + '</tbody></table>' : temR ? '<table class="t"><thead><tr><th>Linha</th><th class="n">' + esc(nB) + '</th><th class="n">Realizado</th><th class="n">Variação</th></tr></thead><tbody>' + desv.map(function (x) {
       return '<tr><td>' + esc(x.l.n) + '</td><td class="n">' + f0(x.o) + '</td><td class="n">' + f0(x.r) + '</td><td class="n ' + (x.fav ? 'pos' : 'neg') + '">' + (x.d >= 0 ? '+' : '') + f0(x.d) + '</td></tr>';
     }).join('') + '</tbody></table>' : '<p class="note">Importe o realizado para ver os desvios.</p>';
     // ponto de equilíbrio
@@ -950,16 +1037,84 @@ export function iniciarApp(rootEl, ctx) {
       hbarsPct(porG, c.meta) + '<h3 style="margin:14px 0 6px">Menores margens no PIX</h3><table class="t"><tbody>' + piores.map(function (r) { return '<tr class="click" data-act="gosel" data-id="' + r.p.id + '"><td class="nm"><span class="clip">' + esc(r.p.n) + '</span></td><td class="n">' + R2(r.u.E) + '</td><td class="n ' + (r.u.pix.mg < 0 ? 'neg' : '') + '">' + pct(r.u.pix.mgp) + '</td></tr>'; }).join('') + '</tbody></table>';
     return top('Desempenho da clínica', esc(perLabel() + (temR ? ' · realizado até ' + mesNome(ixR[ixR.length - 1]).toLowerCase() : ' · sem realizado importado')), anoCtl() + perCtl()) +
       '<div class="view">' + bannerEx() + kp +
-      '<div class="grid g-21"><div class="card"><header><div><h2>Receita bruta mensal</h2><p>Barras claras: orçado · barras azuis: realizado</p></div></header>' + chartBars(rbO, rbR) + '</div>' +
+      '<div class="grid g-21"><div class="card"><header><div><h2>Receita bruta mensal</h2><p>' + (B.tipo ? 'Barras claras: ' + B.curto + ' · barras azuis: realizado' : 'Realizado por mês') + '</p></div></header>' + chartBars(rbO, rbR, B.tipo ? nB : null) + '</div>' +
       '<div class="card"><header><div><h2>Ponto de equilíbrio</h2><p>' + (temR ? 'Pelo realizado do período' : 'Pelo orçado do período') + '</p></div></header><div class="stack">' +
       '<div><div class="muted" style="font-size:12px">Receita mínima por mês</div><div class="bignum">' + (pe ? R0(pe) : '—') + '</div></div>' +
       '<div class="wf"><div class="ln"><span>Receita média do período</span><span class="num">' + R0(rbMed) + '</span></div><div class="ln"><span>Custos fixos médios</span><span class="num">' + R0(fixos / nM) + '</span></div><div class="ln"><span>Margem de contribuição</span><span class="num">' + pct(mcpB) + '</span></div>' +
       '<div class="ln tot"><span>Folga sobre o equilíbrio</span><span class="num ' + (folga < 0 ? 'neg' : 'pos') + '">' + (folga == null ? '—' : pct(folga)) + '</span></div></div></div></div></div>' +
       custos +
-      '<div class="grid g2"><div class="card"><header><div><h2>EBITDA mensal</h2><p>Tracejado: orçado · linha cheia: realizado</p></div></header>' + chartLines(ebO, ebR) + '</div>' +
-      '<div class="card"><header><div><h2>Receita por linha de serviço</h2><p>' + esc(perLabel()) + ' · marcador: orçado</p></div></header>' + hbars(linhas) + '</div></div>' +
-      '<div class="grid g2"><div class="card"><header><div><h2>Maiores desvios da DRE</h2><p>' + esc(perLabel()) + ', em R$</p></div><a class="btn ghost" href="#dre">Abrir DRE</a></header><div class="tw">' + desvHtml + '</div></div>' +
+      '<div class="grid g2"><div class="card"><header><div><h2>EBITDA mensal</h2><p>' + (B.tipo ? 'Tracejado: ' + B.curto + ' · linha cheia: realizado' : 'Resultado da operação por mês') + '</p></div></header>' + chartLines(ebO, ebR, B.tipo ? nB : null) + '</div>' +
+      '<div class="card"><header><div><h2>Receita por linha de serviço</h2><p>' + esc(perLabel()) + (B.tipo ? ' · marcador: ' + B.curto : '') + '</p></div></header>' + hbars(linhas, B.tipo ? nB : null) + '</div></div>' +
+      '<div class="grid g2"><div class="card"><header><div><h2>' + desvTit + '</h2><p>' + esc(perLabel()) + ', em R$</p></div><a class="btn ghost" href="#dre">Abrir DRE</a></header><div class="tw">' + desvHtml + '</div></div>' +
       '<div class="card"><header><div><h2>Precificação · pontos de atenção</h2><p>Margem média no PIX por linha · meta ' + pct(c.meta) + '</p></div><a class="btn ghost" href="#precificacao">Abrir precificação</a></header>' + precHtml + '</div></div>' +
+      '</div>';
+  }
+
+  /* ================= Resumo do mês (área do cliente) ================= */
+  function mesesReal() {
+    return Object.keys(S.real || {}).filter(function (k) { var d = S.real[k]; return /^\d{4}-\d{2}$/.test(k) && d && d.fonte !== 'exemplo' && d.dre; }).sort();
+  }
+  function temCaixa(d) { return !!(d && d.dfc && Object.keys(d.dfc).some(function (k) { return Math.abs(+d.dfc[k] || 0) >= 1; })); }
+  function cem(D) { // de cada R$ 100 faturados
+    if (!(D.rb > 0)) return '';
+    var fin = D.dep + D.fin_desp - D.fin_rec + D.ir;
+    var it = [['Impostos e taxas', D.ded, 'c-imp'], ['Custos dos atendimentos', D.cmv + D.csv, 'c-ate'], ['Despesas da clínica', D.dop, 'c-des']];
+    if (fin >= 1) it.push(['Juros, depreciação e IR', fin, 'c-fin']);
+    var gasto = it.reduce(function (t, x) { return t + Math.max(0, x[1]); }, 0), sobra = D.rb - gasto - (fin < 1 ? fin : 0), tot = Math.max(D.rb, gasto);
+    if (sobra > 0) it.push(['Sobrou', sobra, 'c-sob']);
+    var seg = it.filter(function (x) { return x[1] > 0; }).map(function (x) { var w = x[1] / tot * 100; return '<span class="' + x[2] + '" style="width:' + w.toFixed(2) + '%" data-tip="' + esc(x[0] + '\n' + R0(x[1]) + ' · R$ ' + nf0.format(x[1] / D.rb * 100) + ' de cada R$ 100') + '">' + (w >= 12 ? 'R$ ' + nf0.format(x[1] / D.rb * 100) : '') + '</span>'; }).join('');
+    var leg = it.filter(function (x) { return x[1] > 0; }).map(function (x) { return '<li><i class="' + x[2] + '"></i><span>' + x[0] + '</span><b>R$ ' + nf0.format(x[1] / D.rb * 100) + '</b></li>'; }).join('');
+    return '<div class="rs-cem" role="img" aria-label="De cada 100 reais faturados">' + seg + '</div><ul class="rs-leg">' + leg + (sobra <= 0 ? '<li class="neg"><span>Faltaram</span><b>R$ ' + nf0.format(-sobra / D.rb * 100) + '</b></li>' : '') + '</ul>';
+  }
+  function vResumo() {
+    var ks = mesesReal();
+    if (!ks.length) return top('Resumo do mês', '') + '<div class="view"><div class="card empty"><h2>Ainda não há meses fechados</h2><p class="note">' + (visaoCliente() ? 'O resumo aparece quando a TBW lançar o primeiro mês.' : 'Importe o realizado em Conexões.') + '</p></div></div>';
+    var k = S.ui.rs && ks.indexOf(S.ui.rs) >= 0 ? S.ui.rs : ks[ks.length - 1], a = +k.slice(0, 4), m = +k.slice(5) - 1;
+    var d = realDoc(a, m), D = T.fechaDRE(d.dre), pa = m ? a : a - 1, pmn = m ? m - 1 : 11, dp = realDoc(pa, pmn), P = dp ? T.fechaDRE(dp.dre) : null;
+    var F = temCaixa(d) ? T.fechaDFC(d.dfc, 0) : null, nomeM = MESES_LONGOS[m], nomeP = MESES_LONGOS[pmn];
+    var vrb = P && P.rb ? D.rb / P.rb - 1 : null, mres = D.rb ? D.res / D.rb : null;
+    // procedimentos do mês
+    var prod = S.prod[k], MP = null;
+    if (prod && prod.itens && (S.procs || []).length) { try { MP = PR.margensDRE([{ k: k, prod: prod, dre: d.dre }], S.procs, S.insumos || [], S.prod.depara); } catch (e) { MP = null; } }
+    var rowsMP = MP ? MP.rows.slice().sort(function (x, y) { return y.mc - x.mc; }) : [], qMes = prod && prod.itens ? PR.somaItens([prod]).reduce(function (t, x) { return t + (+x.q || 0); }, 0) : 0;
+    // texto
+    var t1 = 'Em ' + nomeM + ' a clínica faturou <b>' + R0(D.rb) + '</b>' + (vrb == null ? '' : Math.abs(vrb) < 0.02 ? ', praticamente o mesmo que em ' + nomeP : ', ' + pct(Math.abs(vrb)) + (vrb > 0 ? ' a mais' : ' a menos') + ' que em ' + nomeP) + '.';
+    var t2 = ' Depois de impostos, custos dos atendimentos e despesas da clínica, ' + (D.res >= 0 ? 'sobraram <b>' + R0(D.res) + '</b> de resultado (' + pct(mres) + ' do faturamento).' : 'faltaram <b>' + R0(-D.res) + '</b>: o mês fechou no prejuízo.');
+    var saiu = F ? F.sai + F.inv + F.fin_sai + F.fin_dist : 0;
+    var t3 = F ? ' No caixa entraram ' + R0(F.ent + F.fin_ent) + ' e saíram ' + R0(saiu) + (F['var'] >= 0 ? '; o mês terminou com <b>' + R0(F['var']) + ' a mais</b> no caixa' : '; o caixa <b>diminuiu ' + R0(-F['var']) + '</b>') + (F.fin_dist >= 1 ? ', já contando ' + R0(F.fin_dist) + ' de retiradas dos sócios' : '') + '.' : '';
+    var topP = rowsMP.length && MP.tot.mc > 0 ? rowsMP[0] : null;
+    var t4 = qMes ? ' Foram ' + f0(qMes) + ' atendimentos' + (topP ? '; ' + esc(nomeLimpo(topP.n)) + ' foi o que mais contribuiu, com ' + pct(topP.mc / MP.tot.mc) + ' da margem do mês.' : '.') : '';
+    // pontos de atenção
+    var pts = [];
+    rowsMP.filter(function (r) { return r.mc < -300; }).forEach(function (r) {
+      var p = r.id && procMap()[r.id], u = p ? T.unit(p, cfg(), insMap()) : null;
+      pts.push({ s: -r.mc, t: '<b>' + esc(nomeLimpo(r.n)) + '</b> deu prejuízo de ' + R0(-r.mc) + ' em ' + nomeM + ' (' + f0(r.q) + ' atendimentos).' + (u && u.cmv > u.E ? ' Pela ficha técnica, os insumos custam ' + R2(u.cmv) + ' por atendimento e o preço é ' + R2(u.E) + '.' : '') });
+    });
+    if (vrb != null && vrb <= -0.1) pts.push({ s: P.rb - D.rb, t: 'O faturamento caiu <b>' + pct(-vrb) + '</b> em relação a ' + nomeP + ' (' + R0(P.rb) + ' → ' + R0(D.rb) + ').' });
+    if (F && F['var'] < -1000) pts.push({ s: -F['var'], t: 'Saiu mais dinheiro do que entrou: o caixa diminuiu <b>' + R0(-F['var']) + '</b>' + (F.fin_dist >= 1 ? ', principalmente pelas retiradas de ' + R0(F.fin_dist) : '') + '.' });
+    var ant = [1, 2, 3].map(function (i) { var mm = m - i, aa = a; if (mm < 0) { mm += 12; aa--; } var x = realDoc(aa, mm); return x ? T.fechaDRE(x.dre) : null; }).filter(Boolean);
+    if (ant.length >= 2) T.DRE_LEAVES.filter(function (id) { return /^(do_|csv_)/.test(id); }).forEach(function (id) {
+      var med = ant.reduce(function (t, x) { return t + (x[id] || 0); }, 0) / ant.length, v = D[id] || 0;
+      if (v - med >= 3000 && med > 0 && v / med - 1 >= 0.3) pts.push({ s: (v - med) * 0.8, t: '<b>' + esc(T.DRE_BY[id].n) + '</b> ficou em ' + R0(v) + ', ' + pct(v / med - 1) + ' acima da média dos meses anteriores (' + R0(med) + ').' });
+    });
+    pts.sort(function (x, y) { return y.s - x.s; });
+    var ptsHtml = pts.length ? '<ol class="rs-pts">' + pts.slice(0, 3).map(function (x) { return '<li>' + x.t + '</li>'; }).join('') + '</ol>' : '<p class="rs-ok">Nenhum ponto de atenção em ' + nomeM + ': faturamento, despesas e caixa dentro do esperado.</p>';
+    // números do mês
+    var stat = function (lb, vl, sb, cls) { return '<div class="ch-stat"><span>' + lb + '</span><b class="' + (cls || '') + '">' + vl + '</b><small>' + sb + '</small></div>'; };
+    var vs = function (v, vp) { if (vp == null || !isFinite(vp) || !P) return 'sem mês anterior para comparar'; var x = v - vp; return (x >= 0 ? '+' : '−') + R0(Math.abs(x)).replace('R$ ', 'R$ ') + ' vs ' + nomeP; };
+    var nums = '<div class="ch-stats">' + stat('Faturamento', R0(D.rb), vs(D.rb, P && P.rb)) + stat('Resultado', R0(D.res), (mres == null ? '' : pct(mres) + ' do faturamento · ') + vs(D.res, P && P.res), D.res < 0 ? 'neg' : '') +
+      (F ? stat('Caixa do mês', (F['var'] >= 0 ? '+' : '−') + R0(Math.abs(F['var'])), 'entrou ' + compact(F.ent + F.fin_ent) + ' · saiu ' + compact(saiu), F['var'] < 0 ? 'neg' : '') : stat('Margem de contribuição', pct(D.rb ? D.mc / D.rb : 0), 'o que sobra das vendas para pagar a estrutura')) +
+      (qMes ? stat('Atendimentos', f0(qMes), D.rb ? 'ticket médio ' + R0(D.rb / qMes) : '') : stat('Despesas da clínica', R0(D.dop), pct(D.rb ? D.dop / D.rb : 0) + ' do faturamento')) + '</div>';
+    var ops = ks.slice().reverse().map(function (x) { var mm = +x.slice(5) - 1; return [x, MESES_LONGOS[mm].charAt(0).toUpperCase() + MESES_LONGOS[mm].slice(1) + ' de ' + x.slice(0, 4)]; });
+    var rbA = range(0, 11).map(function (mm) { var x = realDoc(a, mm); return x ? T.fechaDRE(x.dre).rb : null; }), resA = range(0, 11).map(function (mm) { var x = realDoc(a, mm); return x ? T.fechaDRE(x.dre).res : null; });
+    var titulo = nomeM.charAt(0).toUpperCase() + nomeM.slice(1) + ' de ' + a;
+    return top('Resumo do mês', 'O mês da clínica em poucas linhas', sel('rs-mes', ops, k, 'data-in="rsmes" aria-label="Mês"')) +
+      '<div class="view rs">' +
+      '<section class="ch-hero rs-hero"><div><p class="ch-k">' + titulo + '</p><p class="rs-txt">' + t1 + t2 + t3 + t4 + '</p></div>' + nums + '</section>' +
+      '<div class="grid g2"><div class="card"><header><div><h2>Pontos de atenção</h2><p>O que merece uma conversa em ' + nomeM + '</p></div></header>' + ptsHtml + '</div>' +
+      '<div class="card"><header><div><h2>De cada R$ 100 faturados</h2><p>Para onde foi o dinheiro das vendas de ' + nomeM + '</p></div></header>' + cem(D) + '</div></div>' +
+      '<div class="card"><header><div><h2>Faturamento e resultado em ' + a + '</h2><p>Mês a mês; passe o mouse para ver os valores</p></div></header>' + chartPar(rbA, resA, ['Faturamento', 'Resultado'], 'Faturamento e resultado por mês', null, 1100) + '</div>' +
+      '<div class="rs-links"><a class="btn" href="#visao">Desempenho completo</a><a class="btn" href="#dre">DRE</a><a class="btn" href="#dfc">Fluxo de caixa</a><a class="btn" href="#custohora">Custo-hora</a></div>' +
       '</div>';
   }
 
@@ -1013,7 +1168,8 @@ export function iniciarApp(rootEl, ctx) {
 
   /* ================= Gráficos (SVG) ================= */
   function niceMax(v) { if (v <= 0) return 1; var p = Math.pow(10, Math.floor(Math.log10(v))); var ms = [1, 2, 2.5, 5, 10]; for (var i = 0; i < ms.length; i++) if (ms[i] * p >= v) return ms[i] * p; return 10 * p; }
-  function chartBars(orc, real) {
+  function chartBars(orc, real, nomeB) {
+    if (nomeB === undefined) nomeB = 'Orçado';
     var W = 640, H = 230, L = 64, Rm = 8, Tp = 10, B = 24, iw = W - L - Rm, ih = H - Tp - B;
     var mx = niceMax(Math.max.apply(null, orc.concat(real.filter(ok)).concat([1])));
     function y(v) { return Tp + ih - Math.max(0, v) / mx * ih; }
@@ -1021,12 +1177,12 @@ export function iniciarApp(rootEl, ctx) {
     var bw = iw / 12, bars = '';
     for (var m = 0; m < 12; m++) {
       var x0 = L + m * bw, o = orc[m] || 0, r = real[m];
-      bars += '<rect class="b-orc" x="' + (x0 + bw * 0.12) + '" y="' + y(o) + '" width="' + (bw * 0.76) + '" height="' + (Tp + ih - y(o)) + '" rx="2"/>';
-      if (ok(r)) bars += '<rect class="b-real" x="' + (x0 + bw * 0.3) + '" y="' + y(r) + '" width="' + (bw * 0.4) + '" height="' + (Tp + ih - y(r)) + '" rx="2"/>';
+      if (nomeB) bars += '<rect class="b-orc" x="' + (x0 + bw * 0.12) + '" y="' + y(o) + '" width="' + (bw * 0.76) + '" height="' + (Tp + ih - y(o)) + '" rx="2"/>';
+      if (ok(r)) bars += '<rect class="b-real" x="' + (x0 + (nomeB ? bw * 0.3 : bw * 0.2)) + '" y="' + y(r) + '" width="' + (bw * (nomeB ? 0.4 : 0.6)) + '" height="' + (Tp + ih - y(r)) + '" rx="2"/>';
       bars += '<text x="' + (x0 + bw / 2) + '" y="' + (H - 6) + '" text-anchor="middle">' + mesNome(m) + '</text>';
-      bars += '<rect class="hit" x="' + x0 + '" y="' + Tp + '" width="' + bw + '" height="' + ih + '" data-tip="' + esc(mesNome(m) + '\nOrçado    ' + R0(o) + '\nRealizado ' + (ok(r) ? R0(r) + '\nVariação  ' + pct(o ? (r - o) / o : 0) : '—')) + '"/>';
+      bars += '<rect class="hit" x="' + x0 + '" y="' + Tp + '" width="' + bw + '" height="' + ih + '" data-tip="' + esc(mesNome(m) + (nomeB ? '\n' + nomeB + ' ' + R0(o) : '') + '\nRealizado ' + (ok(r) ? R0(r) + (nomeB && o ? '\nVariação  ' + pct((r - o) / o) : '') : '—')) + '"/>';
     }
-    return '<svg class="chart" viewBox="0 0 ' + W + ' ' + H + '" width="100%" role="img" aria-label="Receita bruta mensal, orçado e realizado">' + g + bars + '</svg>';
+    return '<svg class="chart" viewBox="0 0 ' + W + ' ' + H + '" width="100%" role="img" aria-label="Receita bruta mensal">' + g + bars + '</svg>';
   }
   function chartPar(a, b, nomes, aria, saldo, W) { // duas séries lado a lado por mês (null = sem dado)
     W = W || 640; var H = 214, L = 60, Rm = 8, Tp = saldo ? 22 : 12, B = 24, iw = W - L - Rm, ih = H - Tp - B;
@@ -1059,7 +1215,9 @@ export function iniciarApp(rootEl, ctx) {
     }
     return '<div class="leg-p">' + series.map(function (x) { return '<span><i class="' + x.cls + '"></i>' + esc(x.n) + '</span>'; }).join('') + '</div><svg class="chart" viewBox="0 0 ' + W + ' ' + H + '" width="100%" role="img" aria-label="' + esc(aria) + '">' + g + s + '</svg>';
   }
-  function chartLines(orc, real) {
+  function chartLines(orc, real, nomeB) {
+    if (nomeB === undefined) nomeB = 'Orçado';
+    if (!nomeB) orc = real.map(function (v) { return ok(v) ? v : 0; });
     var W = 640, H = 220, L = 64, Rm = 12, Tp = 12, B = 24, iw = W - L - Rm, ih = H - Tp - B;
     var vals = orc.concat(real.filter(ok)), mx = Math.max.apply(null, vals.concat([0])), mn = Math.min.apply(null, vals.concat([0]));
     var span = niceMax(Math.max(mx - mn, 1)), step = span / 4, lo = Math.floor(mn / step) * step, hi = lo + span; if (hi < mx) hi = lo + span * 1.25;
@@ -1071,21 +1229,23 @@ export function iniciarApp(rootEl, ctx) {
     var pR = pts.map(function (p, i) { return (i ? 'L' : 'M') + p[0] + ' ' + p[1]; }).join('');
     var area = pts.length > 1 ? '<path class="a-real" d="' + pR + 'L' + pts[pts.length - 1][0] + ' ' + y(Math.max(lo, 0)) + 'L' + pts[0][0] + ' ' + y(Math.max(lo, 0)) + 'Z"/>' : '';
     var dots = pts.map(function (p, i) { return '<circle class="d-real" cx="' + p[0] + '" cy="' + p[1] + '" r="' + (i === pts.length - 1 ? 4.5 : 3) + '"/>'; }).join('');
-    var hits = range(0, 11).map(function (m) { return '<rect class="hit" x="' + (L + m * iw / 12) + '" y="' + Tp + '" width="' + (iw / 12) + '" height="' + ih + '" data-tip="' + esc(mesNome(m) + '\nOrçado    ' + R0(orc[m]) + '\nRealizado ' + (ok(real[m]) ? R0(real[m]) : '—')) + '"/>'; }).join('');
+    var hits = range(0, 11).map(function (m) { return '<rect class="hit" x="' + (L + m * iw / 12) + '" y="' + Tp + '" width="' + (iw / 12) + '" height="' + ih + '" data-tip="' + esc(mesNome(m) + (nomeB ? '\n' + nomeB + ' ' + R0(orc[m]) : '') + '\nRealizado ' + (ok(real[m]) ? R0(real[m]) : '—')) + '"/>'; }).join('');
     var labels = range(0, 11).map(function (m) { return '<text x="' + x(m) + '" y="' + (H - 6) + '" text-anchor="middle">' + mesNome(m) + '</text>'; }).join('');
-    return '<svg class="chart" viewBox="0 0 ' + W + ' ' + H + '" width="100%" role="img" aria-label="EBITDA mensal, orçado e realizado"><g class="grid">' + ticks + '</g>' + (lo < 0 ? '<line class="zero" x1="' + L + '" x2="' + (W - Rm) + '" y1="' + y(0) + '" y2="' + y(0) + '"/>' : '') + area + '<path class="l-orc" d="' + pO + '"/><path class="l-real" d="' + pR + '"/>' + dots + labels + hits + '</svg>';
+    return '<svg class="chart" viewBox="0 0 ' + W + ' ' + H + '" width="100%" role="img" aria-label="EBITDA mensal, orçado e realizado"><g class="grid">' + ticks + '</g>' + (lo < 0 ? '<line class="zero" x1="' + L + '" x2="' + (W - Rm) + '" y1="' + y(0) + '" y2="' + y(0) + '"/>' : '') + area + (nomeB ? '<path class="l-orc" d="' + pO + '"/>' : '') + '<path class="l-real" d="' + pR + '"/>' + dots + labels + hits + '</svg>';
   }
-  function hbars(rows) {
+  function hbars(rows, nomeB) {
+    if (nomeB === undefined) nomeB = 'Orçado';
+    if (!nomeB) rows = rows.map(function (r) { return Object.assign({}, r, { o: 0 }); });
     if (!rows.length) return '<p class="note">Sem receita no período.</p>';
     var W = 640, rh = 30, L = 190, Rm = 80, H = rows.length * rh + 8, iw = W - L - Rm;
     var mx = niceMax(Math.max.apply(null, rows.map(function (r) { return Math.max(r.o || 0, r.r || 0); }).concat([1])));
     var s = rows.map(function (r, i) {
-      var yy = i * rh + 4, wr = ok(r.r) ? Math.max(0, r.r) / mx * iw : 0, xo = L + Math.max(0, r.o || 0) / mx * iw;
-      return '<text x="' + (L - 10) + '" y="' + (yy + 17) + '" text-anchor="end">' + esc(r.n) + '</text><rect class="b-orc" x="' + L + '" y="' + (yy + 6) + '" width="' + Math.max(0, (r.o || 0) / mx * iw) + '" height="16" rx="3"/>' +
-        (ok(r.r) ? '<rect class="b-real" x="' + L + '" y="' + (yy + 9) + '" width="' + wr + '" height="10" rx="2"/>' : '') + '<line class="mk-orc" x1="' + xo + '" x2="' + xo + '" y1="' + (yy + 3) + '" y2="' + (yy + 25) + '"/>' +
-        '<text class="lbl-strong" x="' + (L + iw + 8) + '" y="' + (yy + 17) + '">' + compact(ok(r.r) ? r.r : r.o) + '</text><rect class="hit" x="0" y="' + yy + '" width="' + W + '" height="' + rh + '" data-tip="' + esc(r.n + '\nOrçado    ' + R0(r.o) + '\nRealizado ' + (ok(r.r) ? R0(r.r) : '—')) + '"/>';
+      var yy = i * rh + 4, wr = ok(r.r) ? Math.max(0, r.r) / mx * iw : 0, xo = L + Math.max(0, r.o || 0) / mx * iw, semO = !nomeB;
+      return '<text x="' + (L - 10) + '" y="' + (yy + 17) + '" text-anchor="end">' + esc(r.n) + '</text>' + (semO ? '' : '<rect class="b-orc" x="' + L + '" y="' + (yy + 6) + '" width="' + Math.max(0, (r.o || 0) / mx * iw) + '" height="16" rx="3"/>') +
+        (ok(r.r) ? '<rect class="b-real" x="' + L + '" y="' + (yy + (semO ? 7 : 9)) + '" width="' + wr + '" height="' + (semO ? 14 : 10) + '" rx="3"/>' : '') + (semO ? '' : '<line class="mk-orc" x1="' + xo + '" x2="' + xo + '" y1="' + (yy + 3) + '" y2="' + (yy + 25) + '"/>') +
+        '<text class="lbl-strong" x="' + (L + iw + 8) + '" y="' + (yy + 17) + '">' + compact(ok(r.r) ? r.r : r.o) + '</text><rect class="hit" x="0" y="' + yy + '" width="' + W + '" height="' + rh + '" data-tip="' + esc(r.n + (semO ? '' : '\n' + nomeB + ' ' + R0(r.o)) + '\nRealizado ' + (ok(r.r) ? R0(r.r) : '—')) + '"/>';
     }).join('');
-    return '<svg class="chart" viewBox="0 0 ' + W + ' ' + H + '" width="100%" role="img" aria-label="Receita por linha de serviço">' + s + '</svg>';
+    return '<svg class="chart hb" viewBox="0 0 ' + W + ' ' + H + '" width="100%" role="img" aria-label="Receita por linha de serviço">' + s + '</svg>';
   }
   function hbarsPct(rows, meta) {
     var W = 640, rh = 26, L = 190, Rm = 60, H = rows.length * rh + 22, iw = W - L - Rm, mx = 1;
@@ -1095,7 +1255,7 @@ export function iniciarApp(rootEl, ctx) {
       return '<text x="' + (L - 10) + '" y="' + (yy + 15) + '" text-anchor="end">' + esc(r.n) + '</text><rect class="b-orc" x="' + L + '" y="' + (yy + 4) + '" width="' + iw + '" height="14" rx="3"/><rect class="b-real' + ((r.mgp || 0) < meta ? ' neg' : '') + '" x="' + L + '" y="' + (yy + 4) + '" width="' + (v / mx * iw) + '" height="14" rx="3"/>' +
         '<text class="lbl-strong" x="' + (L + iw + 8) + '" y="' + (yy + 15) + '">' + pct(r.mgp) + '</text><rect class="hit" x="0" y="' + yy + '" width="' + W + '" height="' + rh + '" data-tip="' + esc(r.n + '\n' + r.k + ' procedimentos com preço\nMargem média no PIX ' + pct(r.mgp)) + '"/>';
     }).join('');
-    return '<svg class="chart" viewBox="0 0 ' + W + ' ' + H + '" width="100%" role="img" aria-label="Margem média por linha">' + s + '<line class="mk-orc" x1="' + xm + '" x2="' + xm + '" y1="0" y2="' + (H - 16) + '"/><text x="' + xm + '" y="' + (H - 3) + '" text-anchor="middle">meta ' + pct(meta) + '</text></svg>';
+    return '<svg class="chart hb" viewBox="0 0 ' + W + ' ' + H + '" width="100%" role="img" aria-label="Margem média por linha">' + s + '<line class="mk-orc" x1="' + xm + '" x2="' + xm + '" y1="0" y2="' + (H - 16) + '"/><text x="' + xm + '" y="' + (H - 3) + '" text-anchor="middle">meta ' + pct(meta) + '</text></svg>';
   }
 
   /* ================= Integração ERP ================= */
@@ -2287,7 +2447,7 @@ export function iniciarApp(rootEl, ctx) {
     orep: function (b) { var k = b.dataset.k, id = b.dataset.id; editOrc(function (o) { o[k] = o[k] || {}; var arr = o[k][id] || T.z12(); var v = T.num(arr[0]); o[k][id] = T.z12().map(function () { return v; }); }); },
     ocopia: function () { var a = ano(); novoOrc(a, orcDoc(a - 1), S.ui.orcCresc); },
     ovazio: function () { novoOrc(ano(), null); },
-    dreView: function (b) { S.ui.dreView = b.dataset.v; render(); },
+    dreView: function (b) { S.ui.dreView = b.dataset.v; S.ui.dreViewSet = true; render(); },
     dfcView: function (b) { S.ui.dfcView = b.dataset.v; render(); },
     dreBase: function (b) { S.ui.dreBase = b.dataset.v; render(); },
     dreFmt: function (b) { S.ui.dreFmt = b.dataset.v; render(); },
@@ -2350,6 +2510,7 @@ export function iniciarApp(rootEl, ctx) {
     mes: function (t) { S.ui.mes = +t.value; if (S.ui.per === 'ano') S.ui.per = 'ytd'; render(); },
     pq: function (t) { S.ui.prec.q = t.value; render(); },
     pg: function (t) { S.ui.prec.g = t.value; render(); },
+    rsmes: function (t) { S.ui.rs = t.value; render(); },
     prq: function (t) { S.ui.pr.q = t.value; S.ui.pr.novo = null; render(); },
     prgf: function (t) { S.ui.pr.g = t.value; S.ui.pr.novo = null; render(); },
     prnome: function (t) { var v = t.value.replace(/\s+/g, ' ').trim(); if (!v) { later(true); return; } editProcId(t.dataset.id, function (p) { p.n = v; }); },
