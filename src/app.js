@@ -147,7 +147,7 @@ export function iniciarApp(rootEl, ctx) {
   function writeErr(e, path, data, tries) {
     var code = e && e.code;
     if (code === 'unavailable' && !tries) return new Promise(function (r) { setTimeout(r, 600 + Math.random() * 800); }).then(function () { S.saving++; return write(path, data, 1).then(function () { S.saving--; }); });
-    if (e && e.permissao) { S.canWrite = false; toast('Seu acesso é somente leitura. A alteração não foi salva.'); render(); return; }
+    if (e && e.permissao) { S.bloqueado = true; S.canWrite = false; toast('Seu acesso não permite essa alteração. Ela não foi salva.'); render(); return; }
     if (code === 'invalid_argument') { toast('Não foi possível salvar: ' + (e.message || 'dados inválidos') + '.'); return; }
     if (code === 'quota_exceeded') { toast('O armazenamento da plataforma está cheio. Remova meses antigos do realizado e tente de novo.'); return; }
     toast('Não foi possível salvar agora. Verifique a conexão e repita a alteração.');
@@ -237,18 +237,21 @@ export function iniciarApp(rootEl, ctx) {
   function visaoCliente() { return ctx.papel === 'cliente' || !!S.ui.comoCliente; }
   function podeVer(id) {
     if (id === 'admin') return !!ctx.isAdmin && !visaoCliente();
+    if (ctx.papel === 'cadastro') return CADASTRO_VIEWS.indexOf(id) >= 0;
+    if (ctx.papel === 'gestor') return true;
     if (id === 'orcamento' && visaoCliente() && S.ready && !temOrcamento(ano())) return false; // sem orçamento, o cliente não vê uma tela vazia
     return !visaoCliente() || CLIENTE_VIEWS.indexOf(id) >= 0;
   }
   function route() {
     var h = (location.hash || '').replace('#', '');
-    S.ui.view = VIEWS.some(function (v) { return v.id === h && podeVer(v.id); }) ? h : (ctx.clinica ? (visaoCliente() ? 'resumo' : 'visao') : (podeVer('admin') ? 'admin' : 'visao'));
+    S.ui.view = VIEWS.some(function (v) { return v.id === h && podeVer(v.id); }) ? h : (ctx.clinica ? (soCadastro() ? 'procedimentos' : visaoCliente() || ctx.papel === 'gestor' ? 'resumo' : 'visao') : (podeVer('admin') ? 'admin' : 'visao'));
   }
   window.addEventListener('hashchange', function () { route(); if (S.ui.view !== 'precificacao') S.ui.sel = null; render(); window.scrollTo(0, 0); });
 
   /* ================= Render ================= */
   function render() {
     var root = rootEl;
+    if (S.db) S.canWrite = escritaNaTela();
     var a = document.activeElement, fid = a && a.id && root.contains(a) ? a.id : null, ss = null, se = null;
     try { if (fid && a.selectionStart != null) { ss = a.selectionStart; se = a.selectionEnd; } } catch (e) { }
     var scrolls = {}; root.querySelectorAll('[data-keep]').forEach(function (el) { scrolls[el.dataset.keep] = [el.scrollTop, el.scrollLeft]; });
@@ -277,12 +280,23 @@ export function iniciarApp(rootEl, ctx) {
     else if (!ctx.clinica) body = top('Nenhuma clínica cadastrada', '') + '<div class="view"><div class="card empty"><h2>Cadastre a primeira clínica</h2><p class="note">Na Administração, crie a clínica e depois importe a planilha de precificação dela.</p><a class="btn pri" href="#admin">Abrir administração</a></div></div>';
     else if (!S.procs && v !== 'premissas') body = visaoCliente() ? emPreparo() : onboarding();
     else body = viewHtml(v);
-    return '<div class="app"><aside class="side"><div class="brand"><div class="brand-mark"><img src="/marca/logo-tbw-branco.png" alt="TBW" width="99" height="36"><span class="health">HEALTH</span></div><small>' + (visaoCliente() ? 'Área do cliente' : 'Gestão financeira da clínica') + '</small></div>' + sideClinica() + '<nav class="nav" aria-label="Seções">' + nav + '</nav>' +
+    return '<div class="app"><aside class="side"><div class="brand"><div class="brand-mark"><img src="/marca/logo-tbw-branco.png" alt="TBW" width="99" height="36"><span class="health">HEALTH</span></div><small>' + (soCadastro() ? 'Cadastro da clínica' : visaoCliente() ? 'Área do cliente' : 'Gestão financeira da clínica') + '</small></div>' + sideClinica() + '<nav class="nav" aria-label="Seções">' + nav + '</nav>' +
       '<div class="side-foot">' + (visaoCliente() ? atualizacao() : '<div id="sync"></div>') + '<div class="who"><b>' + esc(ctx.perfil.nome || ctx.perfil.email) + '</b><span>' + esc(ctx.perfil.email) + ' · ' + esc(PAPEL[ctx.papel] || ctx.papel) + '</span></div><div class="row" style="gap:6px"><button class="btn sm side-btn" data-act="senha">Alterar senha</button><button class="btn sm side-btn" data-act="sair">Sair</button></div>' +
-      (ctx.papel !== 'cliente' && ctx.clinica ? '<button class="btn sm side-btn wide" data-act="comocliente">' + (S.ui.comoCliente ? 'Voltar à visão TBW' : 'Ver como o cliente vê') + '</button>' : '') + '</div></aside><main class="main">' +
+      (eEquipe() && ctx.clinica ? '<button class="btn sm side-btn wide" data-act="comocliente">' + (S.ui.comoCliente ? 'Voltar à visão TBW' : 'Ver como o cliente vê') + '</button>' : '') + '</div></aside><main class="main">' +
       (S.ui.comoCliente ? '<div class="preview-cli"><span><b>Visão do cliente.</b> É assim que o cliente vê a plataforma: só estas telas, sem editar.</span><button class="btn sm" data-act="comocliente">Voltar à visão TBW</button></div>' : '') + body + '</main></div>' + overlays();
   }
-  var PAPEL = { admin: 'Administrador TBW', editor: 'Edição', leitura: 'Consulta', cliente: 'Cliente' };
+  var PAPEL = { admin: 'Administrador TBW', editor: 'Edição', leitura: 'Consulta', cliente: 'Cliente', gestor: 'Gestor da clínica', cadastro: 'Cadastro' };
+  var CADASTRO_VIEWS = ['procedimentos', 'insumos'];
+  function soCadastro() { return ctx.papel === 'cadastro'; }
+  function eEquipe() { return ctx.papel === 'admin' || ctx.papel === 'editor' || ctx.papel === 'leitura'; }
+  /* Gestor e cadastro gravam só o cadastro (procedimentos, insumos e fichas); o banco também só deixa gravar esses documentos. */
+  function escritaNaTela() {
+    if (S.ui.comoCliente || S.bloqueado) return false;
+    if (ctx.canWrite) return true;
+    if (ctx.papel === 'cadastro') return CADASTRO_VIEWS.indexOf(S.ui.view) >= 0;
+    if (ctx.papel === 'gestor') return CADASTRO_VIEWS.concat(['precificacao']).indexOf(S.ui.view) >= 0;
+    return false;
+  }
   function atualizacao() {
     var ult = null, ultMes = null;
     Object.keys(S.real).forEach(function (k) { var d = S.real[k]; if (!d || d.fonte === 'exemplo') return; if (!ultMes || k > ultMes) ultMes = k; if (d.importadoEm && (!ult || d.importadoEm > ult)) ult = d.importadoEm; });
@@ -428,8 +442,8 @@ export function iniciarApp(rootEl, ctx) {
     }).join('');
     var opts = (S.insumos || []).map(function (i) { return '<option value="' + esc(i.n) + '"></option>'; }).join('');
     var alvoTxt = alvo === null ? 'Com esse honorário e esses impostos, a margem de ' + pct(meta) + ' não é alcançável.' : alvo === 'livre' ? 'Sem custo direto: a margem percentual não depende do preço.' : 'Preço PIX de <b>' + R2(alvo) + '</b> (cartão ' + R2(c.fc ? alvo * c.fc : alvo / (1 - c.t - c.c)) + ') entrega ' + pct(meta) + ' de margem no PIX.';
-    return '<div class="drawer-bg" data-act="pclose"></div><aside class="drawer" role="dialog" aria-label="Procedimento"><header><div><small>Procedimento #' + p.o + ' · ' + esc(grupoNome(p.g)) + '</small><h2>' + esc(p.n) + '</h2></div><div class="row" style="flex-wrap:nowrap">' + (S.canWrite ? '<button class="btn sm" data-act="pdup">Duplicar</button><button class="btn sm" data-act="pdel">Excluir</button>' : '') + '<button class="btn sm" data-act="pclose">Fechar</button></div></header><div class="body">' +
-      '<div class="row">' + chipSt(st) + (p.plat ? '<span class="chip info">Cadastrado na plataforma</span>' : '') + '<span class="note">Modelo de cálculo: ' + (c.modo === 'revisado' ? 'revisado TBW' : 'planilha v6') + '</span></div>' +
+    return '<div class="drawer-bg" data-act="pclose"></div><aside class="drawer" role="dialog" aria-label="Procedimento"><header><div><small>Procedimento #' + p.o + ' · ' + esc(grupoNome(p.g)) + '</small><h2>' + esc(p.n) + '</h2></div><div class="row" style="flex-wrap:nowrap">' + (S.canWrite ? '<button class="btn sm" data-act="pdup">Duplicar</button>' + (soCadastro() ? '' : '<button class="btn sm" data-act="pdel">Excluir</button>') : '') + '<button class="btn sm" data-act="pclose">Fechar</button></div></header><div class="body">' +
+      (soCadastro() ? (p.plat ? '<div class="row"><span class="chip info">Cadastrado na plataforma</span></div>' : '') : '<div class="row">' + chipSt(st) + (p.plat ? '<span class="chip info">Cadastrado na plataforma</span>' : '') + '<span class="note">Modelo de cálculo: ' + (c.modo === 'revisado' ? 'revisado TBW' : 'planilha v6') + '</span></div>') +
       '<div class="card"><div class="fields">' +
       '<label class="f" style="grid-column:1/-1">Nome do procedimento<input class="inp" id="pp-n" data-in="pnome" value="' + esc(p.n) + '"' + dis() + '></label>' +
       '<label class="f">Preço PIX (R$)<input class="inp n" id="pp-pr" data-in="ppr" value="' + esc(inNum(p.pr, 1)) + '"' + dis() + '></label>' +
@@ -442,12 +456,12 @@ export function iniciarApp(rootEl, ctx) {
       '<label class="f">Tempo do médico (min)<input class="inp n" id="pp-tm" data-in="chtm" data-id="' + p.id + '" value="' + (+p.tm > 0 ? p.tm : '') + '" placeholder="igual ao da sala"' + dis() + '></label>' +
       '<label class="f">Recurso usado' + selRecurso('pp-rc', p) + '</label>' +
       '</div><p class="note">Tempos e recurso alimentam a tela Custo-hora: margem por hora de agenda, ocupação real e preço mínimo que paga a estrutura.</p></div>' +
-      '<div class="grid g2">' + wf(u.pix, u.E, 'Venda no PIX / dinheiro') + wf(u.car, u.I, 'Venda no cartão') + '</div>' +
+      (soCadastro() ? '' : '<div class="grid g2">' + wf(u.pix, u.E, 'Venda no PIX / dinheiro') + wf(u.car, u.I, 'Venda no cartão') + '</div>') +
       '<div class="card"><header><div><h3>Ficha técnica</h3><p>Custo direto por atendimento: CMV ' + R2(u.cmv) + ' · CSV de insumos ' + R2(u.csvIns) + '</p></div></header>' +
       '<div class="tw"><table class="t"><thead><tr><th>Insumo</th><th>Classificação</th><th class="n">Qtd</th><th class="n">Custo unit.</th><th class="n">Total</th><th></th></tr></thead><tbody>' + (ficha || '<tr><td colspan="6" class="muted">Sem insumos na ficha técnica.</td></tr>') + '</tbody></table></div>' +
       '<div class="row" style="margin-top:10px"><input class="inp" id="r-add-ins" list="dl-ins" placeholder="Adicionar insumo" style="flex:1;min-width:200px"' + dis() + '><datalist id="dl-ins">' + opts + '</datalist><input class="inp n" id="r-add-q" placeholder="Qtd" style="width:80px" value="1"' + dis() + '><button class="btn" data-act="radd"' + dis() + '>Adicionar</button></div></div>' +
-      '<div class="card"><header><h3>Preço sugerido pela margem-alvo</h3></header><div class="row"><label class="f">Margem-alvo no PIX (%)<input class="inp n" id="pp-meta" data-in="pmeta" value="' + esc(nf1.format(meta * 100)) + '" style="width:120px"></label><p class="note" style="flex:1">' + alvoTxt + '</p>' +
-      (typeof alvo === 'number' ? '<button class="btn pri" data-act="paplica" data-v="' + alvo + '"' + dis() + '>Aplicar preço</button>' : '') + '</div></div>' +
+      (soCadastro() ? '' : '<div class="card"><header><h3>Preço sugerido pela margem-alvo</h3></header><div class="row"><label class="f">Margem-alvo no PIX (%)<input class="inp n" id="pp-meta" data-in="pmeta" value="' + esc(nf1.format(meta * 100)) + '" style="width:120px"></label><p class="note" style="flex:1">' + alvoTxt + '</p>' +
+      (typeof alvo === 'number' ? '<button class="btn pri" data-act="paplica" data-v="' + alvo + '"' + dis() + '>Aplicar preço</button>' : '') + '</div></div>') +
       '</div></aside>';
   }
 
@@ -474,7 +488,7 @@ export function iniciarApp(rootEl, ctx) {
         '<td class="n" style="width:76px"><input class="inp cell n" id="pr-ts-' + p.id + '" data-in="chts" data-id="' + p.id + '" value="' + (+p.ts > 0 ? p.ts : '') + '" placeholder="min"' + d + ' aria-label="Tempo de sala"></td>' +
         '<td class="n" style="width:76px"><input class="inp cell n" id="pr-tm-' + p.id + '" data-in="chtm" data-id="' + p.id + '" value="' + (+p.tm > 0 ? p.tm : '') + '" placeholder="= sala"' + d + ' aria-label="Tempo do médico"></td>' +
         '<td style="width:190px">' + selRecurso('pr-rc-' + p.id, p) + '</td>' +
-        '<td class="nowrap">' + (S.canWrite ? '<button class="btn ghost sm" data-act="pdup" data-id="' + p.id + '" title="Duplicar">Duplicar</button><button class="btn ghost danger" data-act="pdel" data-id="' + p.id + '" aria-label="Excluir procedimento">✕</button>' : '') + '</td></tr>';
+        '<td class="nowrap">' + (S.canWrite ? '<button class="btn ghost sm" data-act="pdup" data-id="' + p.id + '" title="Duplicar">Duplicar</button>' + (soCadastro() ? '' : '<button class="btn ghost danger" data-act="pdel" data-id="' + p.id + '" aria-label="Excluir procedimento">✕</button>') : '') + '</td></tr>';
     }).join('');
     var tiles = '<div class="kpis">' + kpi('Procedimentos', f0(procs.length), cnt.pl ? cnt.pl + (cnt.pl === 1 ? ' cadastrado' : ' cadastrados') + ' na plataforma' : 'todos vindos da planilha de precificação') +
       kpi('Sem preço', f0(cnt.sp), 'não entram na margem', cnt.sp ? 'bad' : 'good') + kpi('Sem ficha técnica', f0(cnt.sf), 'CMV zero no consumo da DRE', cnt.sf ? 'bad' : 'good') +
@@ -2198,7 +2212,7 @@ export function iniciarApp(rootEl, ctx) {
     var userRows = A.perfis.map(function (p) {
       var ms = A.membros.filter(function (m) { return m.user_id === p.user_id; });
       var acesso = p.tbw_admin ? '<span class="chip info">Administrador TBW · todas as clínicas</span>' : (ms.length ? ms.map(function (m) {
-        return '<span class="chip ' + (m.papel === 'editor' ? 'cmv' : m.papel === 'cliente' ? 'info' : 'csv') + '">' + esc(nomeClin[m.clinica_id] || 'Clínica') + ' · ' + (PAPEL[m.papel] || m.papel) + ' <button class="x" data-act="admdesvinc" data-u="' + p.user_id + '" data-c="' + m.clinica_id + '" aria-label="Remover acesso">✕</button></span>';
+        return '<span class="chip ' + (m.papel === 'editor' ? 'cmv' : m.papel === 'cliente' || m.papel === 'gestor' ? 'info' : m.papel === 'cadastro' ? 'warn' : 'csv') + '">' + esc(nomeClin[m.clinica_id] || 'Clínica') + ' · ' + (PAPEL[m.papel] || m.papel) + ' <button class="x" data-act="admdesvinc" data-u="' + p.user_id + '" data-c="' + m.clinica_id + '" aria-label="Remover acesso">✕</button></span>';
       }).join(' ') : '<span class="muted">Sem clínica</span>');
       var eu = p.user_id === ctx.uid;
       return '<tr><td><b>' + esc(p.nome || '—') + '</b>' + (eu ? ' <span class="chip">você</span>' : '') + (p.trocar_senha ? ' <span class="chip warn">senha provisória</span>' : '') + '<br><span class="muted">' + esc(p.email) + '</span></td>' +
@@ -2220,12 +2234,12 @@ export function iniciarApp(rootEl, ctx) {
       (N.tipo === 'clinica' ? '<label class="f">Clínica' + sel('nu-clin', clinOpts.length ? clinOpts : [['', 'Crie uma clínica antes']], N.clinica, 'data-in="admnovo" data-k="clinica"') + '</label>' +
         '<label class="f">Permissão' + sel('nu-papel', PAPEIS, N.papel, 'data-in="admnovo" data-k="papel"') + '</label>' : '') +
       '</div><div class="row" style="margin-top:12px"><button class="btn pri" data-act="admcriaruser">Criar usuário</button><button class="btn ghost" data-act="admgerar">Gerar outra senha</button><span class="note">Administrador TBW vê e edita todas as clínicas e gerencia usuários.</span></div></div>' +
-      '<div class="card"><header><div><h2>Usuários</h2><p>Cliente vê Desempenho, DRE, Fluxo de caixa, Planejamento e Precificação, sem editar e sem as telas internas da TBW. Edição altera preços, orçamento e importa os dados. Consulta vê tudo sem editar.</p></div></header>' +
+      '<div class="card"><header><div><h2>Usuários</h2><p>Cliente (médico): Resumo do mês, Desempenho, DRE, Fluxo de caixa, Simulador, Custo-hora e Precificação, sem editar. Gestor da clínica: todas as telas da clínica; edita só o cadastro de procedimentos, insumos e fichas técnicas. Cadastro (secretária): só Procedimentos e Insumos, para cadastrar e editar; não vê margens nem resultados. Edição (equipe TBW): altera tudo e importa os dados. Consulta (equipe TBW): vê tudo sem editar.</p></div></header>' +
       '<div class="tw"><table class="t"><thead><tr><th>Usuário</th><th>Acesso</th><th>Situação</th><th></th></tr></thead><tbody>' + (userRows || '<tr><td colspan="4" class="muted">Nenhum usuário.</td></tr>') + '</tbody></table></div>' +
       (userOpts.length && clinOpts.length ? '<div class="row" style="margin-top:12px"><span class="note">Dar acesso a outra clínica:</span>' + sel('vinc-u', userOpts, '', 'aria-label="Usuário"') + sel('vinc-c', clinOpts, '', 'aria-label="Clínica"') + sel('vinc-p', PAPEIS, 'cliente', 'aria-label="Permissão"') + '<button class="btn" data-act="admvinc">Vincular</button></div>' : '') +
       '</div></div>';
   }
-  var PAPEIS = [['cliente', 'Cliente'], ['editor', 'Edição (equipe)'], ['leitura', 'Consulta (equipe)']];
+  var PAPEIS = [['cliente', 'Cliente (médico)'], ['gestor', 'Gestor da clínica'], ['cadastro', 'Cadastro (secretária)'], ['editor', 'Edição (equipe TBW)'], ['leitura', 'Consulta (equipe TBW)']];
   function admExec(p, okMsg) {
     return Promise.resolve(p).then(function (r) {
       if (r && r.error) throw r.error;
@@ -2417,7 +2431,7 @@ export function iniciarApp(rootEl, ctx) {
     prficha: function (b) { S.ui.sel = b.dataset.id; S.ui.meta = null; render(); },
     prf: function (b) { S.ui.pr.f = b.dataset.v; S.ui.pr.novo = null; render(); },
     pdel: function (b) {
-      var p = (b && b.dataset.id ? procMap()[b.dataset.id] : null) || proc(); if (!p || !S.canWrite) return;
+      var p = (b && b.dataset.id ? procMap()[b.dataset.id] : null) || proc(); if (!p || !S.canWrite || soCadastro()) return;
       var anos = Object.keys(S.orcs || {}).filter(function (a) { var o = S.orcs[a]; return o && o.vol && o.vol[p.id]; });
       if (anos.length) { toast('Este procedimento está no orçamento de ' + anos.join(' e ') + '. Tire-o do orçamento antes de excluir.'); return; }
       var R = PR.resolve(nomesProd(), S.prod.depara, S.procs), lig = Object.keys(R).filter(function (n) { return R[n].id === p.id; });
@@ -2497,7 +2511,7 @@ export function iniciarApp(rootEl, ctx) {
     senha: function () { ctx.trocarSenha(); },
     comocliente: function () {
       S.ui.comoCliente = !S.ui.comoCliente;
-      S.canWrite = S.ui.comoCliente ? false : !!ctx.canWrite;
+      S.canWrite = escritaNaTela();
       route(); if (('#' + S.ui.view) !== location.hash) location.hash = '#' + S.ui.view;
       render(); window.scrollTo(0, 0);
     },
