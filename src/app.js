@@ -739,22 +739,25 @@ export function iniciarApp(rootEl, ctx) {
     var st = [['Receita bruta', D.rb, 'tot'], ['Deduções', -D.ded], ['CMV (consumo)', -D.cmv], ['CSV', -D.csv], ['Margem de contribuição', D.mc, 'tot'], ['Despesas operacionais', -D.dop], ['EBITDA', D.ebitda, 'tot']];
     if (Math.abs(abaixo) > 0.5) st.push(['Financeiro, deprec. e IR', -abaixo]);
     st.push(['Resultado líquido', D.res, 'res']);
+    return cascata(st, D.rb, 'DRE do período da receita ao resultado', 'da receita bruta');
+  }
+  function cascata(st, base, aria, baseNome, W) {
     var run = 0, bars = st.map(function (s) { var a, b; if (s[2]) { a = 0; b = s[1]; } else { a = run; b = run + s[1]; } run = b; return { n: s[0], v: s[1], a: a, b: b, k: s[2] }; });
-    var W = 680, H = 270, T0 = 20, B = 44, n = bars.length, bw = W / n, ih = H - T0 - B;
+    W = W || 680; var H = 270, T0 = 20, B = 44, n = bars.length, bw = W / n, ih = H - T0 - B;
     var hi = Math.max.apply(null, bars.map(function (b) { return Math.max(b.a, b.b); }).concat([1])), lo = Math.min(0, Math.min.apply(null, bars.map(function (b) { return Math.min(b.a, b.b); })));
     var y = function (v) { return T0 + (hi - v) / (hi - lo) * ih; };
     var s = bars.map(function (b, i) {
       var x = i * bw + bw * 0.16, w = bw * 0.68, y1 = y(Math.max(b.a, b.b)), h = Math.max(1.5, Math.abs(y(b.a) - y(b.b)));
-      var cls = b.k === 'tot' ? 'w-tot' : b.k === 'res' ? (b.v < 0 ? 'w-res neg' : 'w-res') : 'w-dec';
+      var cls = b.k === 'tot' ? 'w-tot' : b.k === 'res' ? (b.v < 0 ? 'w-res neg' : 'w-res') : b.v > 0 ? 'w-inc' : 'w-dec';
       var ln = i < n - 1 ? '<line class="w-ln" x1="' + (x + w) + '" x2="' + ((i + 1) * bw + bw * 0.16) + '" y1="' + y(b.b) + '" y2="' + y(b.b) + '"/>' : '';
       var ws = b.n.split(' '), l1 = [], l2 = [];
-      ws.forEach(function (p) { (l1.join(' ').length + p.length < 11 && !l2.length ? l1 : l2).push(p); });
+      ws.forEach(function (p) { (!l1.length || (l1.join(' ').length + p.length < Math.max(11, Math.round(bw / 7.2)) && !l2.length) ? l1 : l2).push(p); });
       return '<rect class="' + cls + '" x="' + x + '" y="' + y1 + '" width="' + w + '" height="' + h + '" rx="3"/>' + ln +
         '<text class="lbl-strong" x="' + (x + w / 2) + '" y="' + (y1 - 6) + '" text-anchor="middle">' + compact(b.v) + '</text>' +
         '<text x="' + (x + w / 2) + '" y="' + (H - B + 18) + '" text-anchor="middle">' + esc(l1.join(' ')) + '</text>' + (l2.length ? '<text x="' + (x + w / 2) + '" y="' + (H - B + 32) + '" text-anchor="middle">' + esc(l2.join(' ')) + '</text>' : '') +
-        '<rect class="hit" x="' + (i * bw) + '" y="0" width="' + bw + '" height="' + H + '" data-tip="' + esc(b.n + '\n' + R0(b.v) + (D.rb ? ' · ' + pct(b.v / D.rb) + ' da receita bruta' : '')) + '"/>';
+        '<rect class="hit" x="' + (i * bw) + '" y="0" width="' + bw + '" height="' + H + '" data-tip="' + esc(b.n + '\n' + R0(b.v) + (base ? ' · ' + pct(b.v / base) + ' ' + baseNome : '')) + '"/>';
     }).join('');
-    return '<svg class="chart" viewBox="0 0 ' + W + ' ' + H + '" width="100%" role="img" aria-label="DRE do período da receita ao resultado">' + (lo < 0 ? '<line class="zero" x1="0" x2="' + W + '" y1="' + y(0) + '" y2="' + y(0) + '"/>' : '') + s + '</svg>';
+    return '<svg class="chart" viewBox="0 0 ' + W + ' ' + H + '" width="100%" role="img" aria-label="' + esc(aria) + '">' + (lo < 0 ? '<line class="zero" x1="0" x2="' + W + '" y1="' + y(0) + '" y2="' + y(0) + '"/>' : '') + s + '</svg>';
   }
   function mpMensal(a) {
     var ms = mesesDRE(a, range(0, 11)); if (ms.length < 2) return '';
@@ -938,6 +941,7 @@ export function iniciarApp(rootEl, ctx) {
     var base = temR ? DR : DO, nM = temR ? ixR.length : ix.length;
     var fixos = base.dop + base.dep + base.fin_desp - base.fin_rec + base.ir, mcpB = base.rb ? base.mc / base.rb : 0;
     var pe = mcpB > 0 ? fixos / mcpB / nM : null, rbMed = base.rb / nM, folga = pe ? rbMed / pe - 1 : null;
+    var custos = temR ? blocoCustos(a, ix, ixR, dre, dfc, DR, FR) : '';
     // precificação
     var pr = precRows(), cnt = { sp: 0, neg: 0, meta: 0, ok: 0 }; pr.forEach(function (r) { cnt[r.st]++; });
     var porG = T.GRUPOS.map(function (g) { var xs = pr.filter(function (r) { return r.p.g === g.id && r.u.E > 0; }); var rec = sum(xs.map(function (r) { return r.u.E; })), mg = sum(xs.map(function (r) { return r.u.pix.mg; })); return { n: g.n, k: xs.length, mgp: rec ? mg / rec : null }; }).filter(function (x) { return x.k; });
@@ -951,11 +955,60 @@ export function iniciarApp(rootEl, ctx) {
       '<div><div class="muted" style="font-size:12px">Receita mínima por mês</div><div class="bignum">' + (pe ? R0(pe) : '—') + '</div></div>' +
       '<div class="wf"><div class="ln"><span>Receita média do período</span><span class="num">' + R0(rbMed) + '</span></div><div class="ln"><span>Custos fixos médios</span><span class="num">' + R0(fixos / nM) + '</span></div><div class="ln"><span>Margem de contribuição</span><span class="num">' + pct(mcpB) + '</span></div>' +
       '<div class="ln tot"><span>Folga sobre o equilíbrio</span><span class="num ' + (folga < 0 ? 'neg' : 'pos') + '">' + (folga == null ? '—' : pct(folga)) + '</span></div></div></div></div></div>' +
+      custos +
       '<div class="grid g2"><div class="card"><header><div><h2>EBITDA mensal</h2><p>Tracejado: orçado · linha cheia: realizado</p></div></header>' + chartLines(ebO, ebR) + '</div>' +
       '<div class="card"><header><div><h2>Receita por linha de serviço</h2><p>' + esc(perLabel()) + ' · marcador: orçado</p></div></header>' + hbars(linhas) + '</div></div>' +
       '<div class="grid g2"><div class="card"><header><div><h2>Maiores desvios da DRE</h2><p>' + esc(perLabel()) + ', em R$</p></div><a class="btn ghost" href="#dre">Abrir DRE</a></header><div class="tw">' + desvHtml + '</div></div>' +
       '<div class="card"><header><div><h2>Precificação · pontos de atenção</h2><p>Margem média no PIX por linha · meta ' + pct(c.meta) + '</p></div><a class="btn ghost" href="#precificacao">Abrir precificação</a></header>' + precHtml + '</div></div>' +
       '</div>';
+  }
+
+  /* Desempenho · MatMed, médicos e fluxo de caixa */
+  function blocoCustos(a, ix, ixR, dre, dfc, DR, FR) {
+    var rb = DR.rb || 0, pctR = function (v) { return rb ? pct(v / rb) + ' da receita' : ''; }, CMV = ['cmv_med', 'cmv_imp', 'cmv_mat'];
+    var ixF = ix.filter(function (m) { return dfc.real.has[m]; }), temF = ixF.length > 0 && (Math.abs(FR.ent) >= 1 || Math.abs(FR.sai) >= 1);
+    var serie = function (src, ids, m) { return src.has[m] ? ids.reduce(function (t, id) { return t + (+src.v[id][m] || 0); }, 0) : null; };
+    var noPer = function (m) { return ix.indexOf(m) >= 0; };
+    // MatMed
+    var cons = range(0, 11).map(function (m) { return noPer(m) ? serie(dre.real, CMV, m) : null; }), comp = range(0, 11).map(function (m) { return noPer(m) ? serie(dfc.real, ['sai_forn'], m) : null; });
+    var porConsumo = ixR.some(function (m) { var d = realDoc(a, m); return d && d.cmvFonte === 'consumo'; });
+    var top = {}; ixR.forEach(function (m) { var d = realDoc(a, m); if (!d || d.cmvFonte !== 'consumo' || !d.det || !d.det.dre) return; CMV.forEach(function (l) { var o = d.det.dre[l] || {}; Object.keys(o).forEach(function (n) { top[n] = (top[n] || 0) + (+o[n] || 0); }); }); });
+    var topL = Object.keys(top).map(function (n) { return [n, top[n]]; }).filter(function (x) { return x[1] > 0; }).sort(function (x, y) { return y[1] - x[1]; }).slice(0, 5);
+    var cobre = DR.cmv > 0 && temF ? FR.sai_forn / DR.cmv : null;
+    var linha = function (n, v, sub) { return '<div class="ln"><span>' + n + (sub ? '<small>' + sub + '</small>' : '') + '</span><span class="num">' + R0(v) + '</span></div>'; };
+    var matmed = '<div class="card"><header><div><h2>Medicamentos e materiais (MatMed)</h2><p>Quanto os atendimentos consumiram e quanto foi pago aos fornecedores</p></div></header>' +
+      '<div class="cx-big"><b>' + R0(DR.cmv) + '</b><span>' + (porConsumo ? 'consumidos nos atendimentos' : 'de medicamentos e materiais na DRE') + ' · ' + pctR(DR.cmv) + '</span></div>' +
+      '<div class="wf">' + linha('Medicamentos e ativos', DR.cmv_med) + linha('Implantes, kits e dispositivos', DR.cmv_imp) + linha('Materiais e descartáveis', DR.cmv_mat) +
+      (temF ? '<div class="ln tot"><span>Pago a fornecedores no período<small>saída de caixa</small></span><span class="num">' + R0(FR.sai_forn) + '</span></div>' : '') + '</div>' +
+      chartPar(cons, comp, ['Consumido', 'Pago a fornecedores'], 'Medicamentos e materiais por mês: consumido e pago') +
+      (topL.length ? '<h3 class="cx-h3">Quem mais consome</h3><div class="wf">' + topL.map(function (x) { return linha(esc(nomeLimpo(x[0], 46)), x[1]); }).join('') + '</div>' : '') +
+      (porConsumo ? '<p class="note">Consumo = procedimentos realizados × ficha técnica da precificação. O pago a fornecedores é o que saiu do caixa no período.' + (!visaoCliente() && cobre != null && cobre < 0.5 ? ' <b>Atenção TBW:</b> as compras pagas cobrem só ' + pct(cobre) + ' do consumo; confira se parte das compras está em outra categoria do ERP.' : '') + '</p>' : '') + '</div>';
+    // Médicos
+    var hon = range(0, 11).map(function (m) { return noPer(m) ? serie(dre.real, ['csv_hon'], m) : null; }), pro = range(0, 11).map(function (m) { return noPer(m) ? serie(dre.real, ['do_pro'], m) : null; }), dist = range(0, 11).map(function (m) { return noPer(m) ? serie(dfc.real, ['fin_dist'], m) : null; });
+    var tHon = DR.csv_hon || 0, tPro = DR.do_pro || 0, tDist = temF ? FR.fin_dist || 0 : 0, tot = tHon + tPro + tDist;
+    var ref = 0, refLiq = 0; ixR.forEach(function (m) { var d = prodDoc(a, m); if (!d || !d.itens) return; var its = PR.somaItens([d]), R = PR.resolve(its.map(function (x) { return x.n; }), S.prod.depara, S.procs || []), pm = procMap(); its.forEach(function (it) { var p = R[it.n] && pm[R[it.n].id]; if (p) { ref += (+it.liq || 0) * (+p.h || 0); refLiq += +it.liq || 0; } }); });
+    var medicos = '<div class="card"><header><div><h2>Médicos: honorários, pró-labore e retiradas</h2><p>O que foi pago aos médicos e sócios no período</p></div></header>' +
+      '<div class="cx-big"><b>' + R0(tot) + '</b><span>' + pctR(tot) + '</span></div>' +
+      '<div class="wf">' + linha('Honorários médicos', tHon, 'custo dos atendimentos (DRE)') + linha('Pró-labore', tPro, 'despesa da clínica (DRE)') + (temF ? linha('Retiradas e distribuição de lucros', tDist, 'saída de caixa') : '') + '</div>' +
+      chartPilha([{ n: 'Honorários', cls: 's-1', v: hon }, { n: 'Pró-labore', cls: 's-2', v: pro }, { n: 'Retiradas', cls: 's-3', v: dist }], 'Pagamentos aos médicos e sócios por mês') +
+      (ref > 0 ? '<p class="note">Pela precificação, o honorário dos procedimentos realizados no período seria ' + R0(ref) + ' (' + pct(refLiq ? ref / refLiq : 0) + ' do valor realizado). ' + (tHon < ref * 0.5 ? 'Como o honorário não aparece como custo na DRE, o médico é pago pelas retiradas e pelo pró-labore.' : '') + '</p>' : '') + '</div>';
+    // Fluxo de caixa
+    if (!temF) return '<div class="grid g2">' + matmed + medicos + '</div>';
+    var st = [['Recebimentos', FR.ent, 'tot'], ['Fornecedores MatMed', -FR.sai_forn], ['Honorários médicos', -FR.sai_hon], ['Laboratórios e serviços', -FR.sai_terc], ['Taxas de cartão', -FR.sai_tx], ['Impostos', -FR.sai_imp], ['Pessoal e pró-labore', -FR.sai_pes], ['Despesas da clínica', -FR.sai_desp], ['Juros e tarifas', -FR.sai_fin]]
+      .filter(function (x) { return x[2] || Math.abs(x[1]) >= 1; });
+    st.push(['Caixa da operação', FR.fco, 'tot']);
+    if (Math.abs(FR.inv) >= 1) st.push(['Investimentos', -FR.inv]);
+    if (Math.abs(FR.fin_dist) >= 1) st.push(['Retiradas dos sócios', -FR.fin_dist]);
+    if (Math.abs(FR.fin_ent - FR.fin_sai) >= 1) st.push(['Empréstimos', FR.fin_ent - FR.fin_sai]);
+    st.push(['Sobrou no caixa', FR['var'], 'res']);
+    var ent = range(0, 11).map(function (m) { return noPer(m) ? serie(dfc.real, ['ent_rec', 'ent_fin', 'ent_out', 'fin_ent'], m) : null; });
+    var sai = range(0, 11).map(function (m) { return noPer(m) ? serie(dfc.real, ['sai_forn', 'sai_hon', 'sai_terc', 'sai_tx', 'sai_imp', 'sai_pes', 'sai_desp', 'sai_fin', 'inv_cap', 'fin_sai', 'fin_dist'], m) : null; });
+    var mini = function (lb, v, cls) { return '<div><span>' + lb + '</span><b class="' + (cls || '') + '">' + R0(v) + '</b></div>'; };
+    var fluxo = '<div class="card"><header><div><h2>Fluxo de caixa: para onde foi o dinheiro</h2><p>' + esc(perLabel()) + ' · tudo o que entrou e saiu do caixa, pela data do pagamento</p></div><a class="btn ghost" href="#dfc">Abrir fluxo de caixa</a></header>' +
+      '<div class="cx-mini">' + mini('Entrou', FR.ent + FR.fin_ent) + mini('Saiu na operação', FR.sai) + mini('Investimentos', FR.inv) + mini('Retiradas', FR.fin_dist) + mini('Sobrou no caixa', FR['var'], FR['var'] < 0 ? 'neg' : 'pos') + '</div>' +
+      cascata(st, FR.ent, 'Fluxo de caixa do período, dos recebimentos ao que sobrou', 'dos recebimentos', 1100) +
+      '<h3 class="cx-h3">Entradas e saídas por mês</h3>' + chartPar(ent, sai, ['Entradas', 'Saídas'], 'Entradas e saídas de caixa por mês', 'Sobrou', 1100) + '</div>';
+    return '<div class="grid g2">' + matmed + medicos + '</div>' + fluxo;
   }
 
   /* ================= Gráficos (SVG) ================= */
@@ -974,6 +1027,37 @@ export function iniciarApp(rootEl, ctx) {
       bars += '<rect class="hit" x="' + x0 + '" y="' + Tp + '" width="' + bw + '" height="' + ih + '" data-tip="' + esc(mesNome(m) + '\nOrçado    ' + R0(o) + '\nRealizado ' + (ok(r) ? R0(r) + '\nVariação  ' + pct(o ? (r - o) / o : 0) : '—')) + '"/>';
     }
     return '<svg class="chart" viewBox="0 0 ' + W + ' ' + H + '" width="100%" role="img" aria-label="Receita bruta mensal, orçado e realizado">' + g + bars + '</svg>';
+  }
+  function chartPar(a, b, nomes, aria, saldo, W) { // duas séries lado a lado por mês (null = sem dado)
+    W = W || 640; var H = 214, L = 60, Rm = 8, Tp = saldo ? 22 : 12, B = 24, iw = W - L - Rm, ih = H - Tp - B;
+    var mx = niceMax(Math.max.apply(null, a.concat(b).filter(ok).concat([1])));
+    function y(v) { return Tp + ih - Math.max(0, v) / mx * ih; }
+    var g = '<g class="grid">' + [0, 0.5, 1].map(function (f) { var v = mx * f; return '<line x1="' + L + '" x2="' + (W - Rm) + '" y1="' + y(v) + '" y2="' + y(v) + '"/><text x="' + (L - 8) + '" y="' + (y(v) + 4) + '" text-anchor="end">' + compact(v) + '</text>'; }).join('') + '</g>';
+    var bw = iw / 12, s = '';
+    for (var m = 0; m < 12; m++) {
+      var x0 = L + m * bw, w = bw * 0.32, va = a[m], vb = b[m];
+      if (ok(va)) s += '<rect class="p-a" x="' + (x0 + bw * 0.16) + '" y="' + y(va) + '" width="' + w + '" height="' + (Tp + ih - y(va)) + '" rx="2"/>';
+      if (ok(vb)) s += '<rect class="p-b" x="' + (x0 + bw * 0.16 + w + 2) + '" y="' + y(vb) + '" width="' + w + '" height="' + (Tp + ih - y(vb)) + '" rx="2"/>';
+      if (saldo && ok(va) && ok(vb)) { var d = va - vb; s += '<text class="' + (d >= 0 ? 'p-pos' : 'p-neg') + '" x="' + (x0 + bw / 2) + '" y="' + (Math.min(y(va), y(vb)) - 6) + '" text-anchor="middle">' + (d >= 0 ? '+' : '') + compact(d).replace('R$ ', '') + '</text>'; }
+      s += '<text x="' + (x0 + bw / 2) + '" y="' + (H - 6) + '" text-anchor="middle">' + mesNome(m) + '</text>';
+      if (ok(va) || ok(vb)) s += '<rect class="hit" x="' + x0 + '" y="' + Tp + '" width="' + bw + '" height="' + ih + '" data-tip="' + esc(mesNome(m) + '\n' + nomes[0] + ' ' + R0(va) + '\n' + nomes[1] + ' ' + R0(vb) + (saldo && ok(va) && ok(vb) ? '\n' + saldo + ' ' + R0(va - vb) : '')) + '"/>';
+    }
+    return '<div class="leg-p"><span><i class="p-a"></i>' + nomes[0] + '</span><span><i class="p-b"></i>' + nomes[1] + '</span></div><svg class="chart" viewBox="0 0 ' + W + ' ' + H + '" width="100%" role="img" aria-label="' + esc(aria) + '">' + g + s + '</svg>';
+  }
+  function chartPilha(series, aria) { // barras empilhadas por mês; series [{n, cls, v:[12]}]
+    var W = 640, H = 214, L = 60, Rm = 8, Tp = 12, B = 24, iw = W - L - Rm, ih = H - Tp - B;
+    var tot = range(0, 11).map(function (m) { return series.reduce(function (t, x) { return t + Math.max(0, +x.v[m] || 0); }, 0); });
+    var mx = niceMax(Math.max.apply(null, tot.concat([1])));
+    function y(v) { return Tp + ih - v / mx * ih; }
+    var g = '<g class="grid">' + [0, 0.5, 1].map(function (f) { var v = mx * f; return '<line x1="' + L + '" x2="' + (W - Rm) + '" y1="' + y(v) + '" y2="' + y(v) + '"/><text x="' + (L - 8) + '" y="' + (y(v) + 4) + '" text-anchor="end">' + compact(v) + '</text>'; }).join('') + '</g>';
+    var bw = iw / 12, s = '';
+    for (var m = 0; m < 12; m++) {
+      var x0 = L + m * bw + bw * 0.2, w = bw * 0.6, acc = 0, tip = mesNome(m);
+      series.forEach(function (x) { var v = Math.max(0, +x.v[m] || 0); if (!v) return; var h = v / mx * ih; s += '<rect class="' + x.cls + '" x="' + x0 + '" y="' + (y(acc) - h + (acc ? 1 : 0)) + '" width="' + w + '" height="' + Math.max(1, h - (acc ? 2 : 0)) + '" rx="2"/>'; acc += v; tip += '\n' + x.n + ' ' + R0(v); });
+      s += '<text x="' + (x0 + w / 2) + '" y="' + (H - 6) + '" text-anchor="middle">' + mesNome(m) + '</text>';
+      if (tot[m]) s += '<rect class="hit" x="' + (L + m * bw) + '" y="' + Tp + '" width="' + bw + '" height="' + ih + '" data-tip="' + esc(tip + '\nTotal ' + R0(tot[m])) + '"/>';
+    }
+    return '<div class="leg-p">' + series.map(function (x) { return '<span><i class="' + x.cls + '"></i>' + esc(x.n) + '</span>'; }).join('') + '</div><svg class="chart" viewBox="0 0 ' + W + ' ' + H + '" width="100%" role="img" aria-label="' + esc(aria) + '">' + g + s + '</svg>';
   }
   function chartLines(orc, real) {
     var W = 640, H = 220, L = 64, Rm = 12, Tp = 12, B = 24, iw = W - L - Rm, ih = H - Tp - B;

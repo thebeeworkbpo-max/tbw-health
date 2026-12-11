@@ -460,3 +460,32 @@ table.t.ch-mini td.nm small, table.t.ch-tab td.nm small { display: block; }
 table.t td.mg2 b { display: block; font-weight: 600; font-variant-numeric: tabular-nums; }
 table.t td.mg2 small { display: block; color: var(--muted); font-size: 11.5px; font-variant-numeric: tabular-nums; }
 table.t td.mg2.neg b, table.t td.mg2.neg small { color: var(--bad); }
+
+/* Desempenho · MatMed, médicos e caixa */
+svg.chart .w-inc { fill: color-mix(in srgb, var(--good) 70%, var(--panel)); }
+svg.chart .p-a { fill: var(--real); }
+svg.chart .p-b { fill: color-mix(in srgb, var(--muted) 42%, var(--panel)); }
+svg.chart .p-pos { fill: var(--good); font-weight: 600; font-size: 10.5px; }
+svg.chart .p-neg { fill: var(--bad); font-weight: 600; font-size: 10.5px; }
+svg.chart .s-1 { fill: var(--real); }
+svg.chart .s-2 { fill: var(--navy); }
+svg.chart .s-3 { fill: var(--amber); }
+.leg-p { display: flex; gap: 16px; flex-wrap: wrap; font-size: 12px; color: var(--muted); margin: 12px 0 2px; }
+.leg-p i { display: inline-block; width: 12px; height: 10px; border-radius: 3px; margin-right: 6px; vertical-align: -1px; }
+.leg-p i.p-a, .leg-p i.s-1 { background: var(--real); }
+.leg-p i.p-b { background: color-mix(in srgb, var(--muted) 42%, var(--panel)); }
+.leg-p i.s-2 { background: var(--navy); }
+.leg-p i.s-3 { background: var(--amber); }
+.cx-big { display: flex; align-items: baseline; gap: 10px; flex-wrap: wrap; margin: 2px 0 10px; }
+.cx-big b { font-family: var(--font-display); font-size: 28px; font-weight: 600; letter-spacing: -0.02em; font-variant-numeric: tabular-nums; }
+.cx-big span { color: var(--muted); font-size: 13px; }
+.wf .ln small { display: block; color: var(--muted); font-size: 11.5px; }
+.cx-h3 { margin: 16px 0 6px; font-size: 13.5px; }
+.cx-mini { display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); gap: 0; margin: 2px 0 8px; border: 1px solid var(--line); border-radius: 10px; background: var(--soft-2); }
+.cx-mini > div { display: grid; gap: 2px; padding: 10px 14px; border-left: 1px solid var(--line); }
+.cx-mini > div:first-child { border-left: 0; }
+.cx-mini span { font-size: 12px; color: var(--muted); }
+.cx-mini b { font-family: var(--font-display); font-size: 18px; font-weight: 600; font-variant-numeric: tabular-nums; }
+.cx-mini b.pos { color: var(--good); } .cx-mini b.neg { color: var(--bad); }
+.grid.cx-g { align-items: start; margin-top: 6px; }
+@media (max-width: 900px) { .cx-mini { grid-template-columns: repeat(2, minmax(0, 1fr)); } .cx-mini > div { border-left: 0; border-top: 1px solid var(--line); } }
