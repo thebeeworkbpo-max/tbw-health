@@ -1008,7 +1008,7 @@ export function iniciarApp(rootEl, ctx) {
         (vr == null ? nB + ' · sem realizado' : nB + ' ' + fmtv(vo) + (vp != null ? ' <span class="chip ' + (fav ? 'good' : 'bad') + '">' + (d >= 0 ? '+' : '') + pct(vp) + '</span>' : '')) + (extra ? ' · ' + extra : '') + '</div></div>';
     }
     var mcp = temR ? (DR.rb ? DR.mc / DR.rb : 0) : (DO.rb ? DO.mc / DO.rb : 0), ebp = temR ? (DR.rb ? DR.ebitda / DR.rb : 0) : (DO.rb ? DO.ebitda / DO.rb : 0);
-    var kp = '<div class="kpis">' + tile('Receita bruta', 'rb', DO.rb, DR.rb, R0) + tile('Margem de contribuição', 'mc', DO.mc, DR.mc, R0, pct(mcp) + ' da receita') + tile('EBITDA', 'ebitda', DO.ebitda, DR.ebitda, R0, 'margem ' + pct(ebp)) +
+    var kp = '<div class="kpis azul">' + tile('Receita bruta', 'rb', DO.rb, DR.rb, R0) + tile('Margem de contribuição', 'mc', DO.mc, DR.mc, R0, pct(mcp) + ' da receita') + tile('EBITDA', 'ebitda', DO.ebitda, DR.ebitda, R0, 'margem ' + pct(ebp)) +
       tile('Resultado líquido', 'res', DO.res, DR.res, R0) + tile('Caixa operacional gerado', 'fco', FO.fco, FR.fco, R0) + tile('Saldo de caixa no fim do período', 'sf', FO.sf, FR.sf, R0) + '</div>';
     // gráficos
     var rbO = range(0, 11).map(function (m) { return T.fechaDRE(T.somaMeses(dre.orcS, [m])).rb; }), rbR = range(0, 11).map(function (m) { return dre.real.has[m] ? T.fechaDRE(T.somaMeses(dre.real.v, [m])).rb : null; });

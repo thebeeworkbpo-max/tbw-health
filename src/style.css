@@ -528,3 +528,12 @@ table.rsd td.rsd-p { min-width: 150px; }
 .rsd-bar.c i { background: color-mix(in srgb, var(--muted) 50%, var(--panel)); }
 .rsd-bar.n i { background: var(--bad); }
 table.rsd tr.lv-tot td.rsd-v { font-size: 17px; }
+
+/* Desempenho · indicadores do topo em azul */
+.kpis.azul .kpi { background: linear-gradient(140deg, var(--navy) 0%, var(--blue) 100%); border-color: transparent; color: #fff; }
+.kpis.azul .kpi::before { background: rgba(255, 255, 255, 0.35); }
+.kpis.azul .kpi.good::before { background: #5FD39B; }
+.kpis.azul .kpi.bad::before { background: #FF8F84; }
+.kpis.azul .kpi .lb { color: #C3D5EA; }
+.kpis.azul .kpi .vl { color: #fff; }
+.kpis.azul .kpi .sb { color: #D4E2F2; }
